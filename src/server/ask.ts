@@ -179,7 +179,14 @@ function buildModelPrompt(
 function parseModelAnswer(payload: unknown): string | null {
   if (typeof payload !== 'object' || payload === null) return null;
   const result = payload as Record<string, unknown>;
-  if (result.status !== 'completed' || !Array.isArray(result.steps)) return null;
+  if (result.status !== 'completed') {
+    console.warn('Gemini interaction was not completed', typeof result.status === 'string' ? result.status : 'unknown');
+    return null;
+  }
+  if (!Array.isArray(result.steps)) {
+    console.warn('Gemini completed interaction had no steps');
+    return null;
+  }
   const answer = result.steps.flatMap((step: unknown): string[] => {
     if (typeof step !== 'object' || step === null) return [];
     const item = step as Record<string, unknown>;
@@ -189,17 +196,27 @@ function parseModelAnswer(payload: unknown): string | null {
         && (part as Record<string, unknown>).type === 'text'
         && typeof (part as Record<string, unknown>).text === 'string'
         ? [(part as { text: string }).text] : []);
-  }).join(' ').trim()
+  }).join('\n').trim()
     .replace(/\*\*([^*\n]+)\*\*/g, '$1')
     .replace(/\*([^*\n]+)\*/g, '$1')
     .replace(/(^|\n)\s*[-*]\s+/g, '$1');
-  if (answer.length < 10) return null;
+  if (answer.length < 10) {
+    console.warn('Gemini completed interaction had no usable text');
+    return null;
+  }
   // A prompt is not a safety guarantee: fail closed on a few high-risk claims.
-  if (/\b(?:is|are|will be|guaranteed)\s+(?:completely\s+)?safe\b/i.test(answer)
-    || /\b(?:safe|clean)\s+(?:at|after|before|from|between)\s+\d/i.test(answer)
-    || /\b(?:cure|diagnose|inhaler|medicat\w*|medicine|drugs?|dose|dosage|puffs?|tablets?|pills?|prescri\w*)\b/i.test(answer)
-    || /\b(?:india|indian|cpcb)\s+aqi\s*(?:is|:)?\s*\d+/i.test(answer)
-    || /\b\d{1,3}\s*%\s*(?:less|lower|reduc|emission)/i.test(answer)) return null;
+  const unsafeClaims: Array<[RegExp, string]> = [
+    [/\b(?:is|are|will be|guaranteed)\s+(?:completely\s+)?safe\b/i, 'safety-certainty'],
+    [/\b(?:safe|clean)\s+(?:at|after|before|from|between)\s+\d/i, 'safe-hour'],
+    [/\b(?:cure|diagnose|inhaler|medicat\w*|medicine|drugs?|dose|dosage|puffs?|tablets?|pills?|prescri\w*)\b/i, 'medical'],
+    [/\b(?:india|indian|cpcb)\s+aqi\s*(?:is|:)?\s*\d+/i, 'invented-indian-aqi'],
+    [/\b\d{1,3}\s*%\s*(?:less|lower|reduc|emission)/i, 'invented-impact'],
+  ];
+  for (const [pattern, reason] of unsafeClaims) {
+    if (!pattern.test(answer)) continue;
+    console.warn('Gemini output failed safety screen', reason);
+    return null;
+  }
   return answer.slice(0, 1600);
 }
 
@@ -239,9 +256,10 @@ async function requestModelAnswer(prompt: { systemInstruction: string; input: st
 /** A generated plan must contain exactly three short, numbered, usable steps. */
 function parseModelPlan(answer: string | null, context: AirContext, preferences: Preferences): string[] | null {
   if (!answer) return null;
-  const lines = answer.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  if (lines.length !== 3) return null;
-  const steps = lines.map((line, index) => {
+  const numberedLines = answer.split(/\r?\n/).map((line) => line.trim())
+    .filter((line) => /^\d+[.)]\s+/.test(line));
+  if (numberedLines.length !== 3) return null;
+  const steps = numberedLines.map((line, index) => {
     const match = line.match(/^(\d)[.)]\s+(.+)$/);
     return match?.[2] && Number(match[1]) === index + 1 ? match[2].trim() : null;
   });
@@ -269,8 +287,8 @@ function buildPlanPrompt(input: PlanGenerationRequest, context: AirContext, base
   const reading = context.reading;
   return {
     systemInstruction: [
-      'You create practical urban air-quality plans for Indian households. Return exactly three numbered lines: 1. ..., 2. ..., 3. ... . Each line is one action someone can take today, under 22 words.',
-      'Use only the supplied reading and safe starting actions. Do not invent a safe hour, route, forecast, indoor measurement, official Indian AQI, or emissions savings. Do not give medical advice.',
+      'You create practical urban air-quality plans for Indian households. Output exactly three plain-text lines starting 1., 2., and 3. Each line must be one action someone can take today in under 22 words. No intro, closing, Markdown, or extra explanation.',
+      'Use only the supplied reading and safe starting actions. Do not mention numerical readings, AQI, exact times, forecasts, indoor measurements, specific routes, emissions savings, or medical care.',
       ...(cautious ? ['This air context calls for exposure caution. Do not suggest walking or cycling; use a shared ride or public transport when practical.'] : []),
     ].join('\n'),
     input: [

@@ -19,9 +19,12 @@ test('AI plan uses a verified air snapshot and returns three numbered steps', as
     });
     if (url.includes('/v1beta/interactions')) {
       modelInput = String(init?.body);
-      return Response.json({ status: 'completed', steps: [{ type: 'model_output', content: [{
-        type: 'text', text: '1. Arrange a shared school ride for the next necessary trip.\n2. Wait for pickup away from idling traffic when practical.\n3. Stop incense in the main room today.',
-      }] }] });
+      return Response.json({ status: 'completed', steps: [{ type: 'model_output', content: [
+        { type: 'text', text: 'Three actions for today:' },
+        { type: 'text', text: '1. Arrange a shared school ride for the next necessary trip.' },
+        { type: 'text', text: '2. Wait for pickup away from idling traffic when practical.' },
+        { type: 'text', text: '3. Stop incense in the main room today.' },
+      ] }] });
     }
     throw new Error(`Unexpected provider: ${url}`);
   }) as typeof fetch;
