@@ -1,0 +1,105 @@
+# SaansSaathi
+
+**PromptWars Virtual, Challenge 6: Urban Air Quality Assistant**
+
+SaansSaathi is a daily task workspace for a family making choices on a polluted day. Today opens with useful general actions, then adds a location-matched air report when an approximate city is available or the visitor chooses one. No sign-up or questionnaire is required.
+
+## The problem and approach
+
+Air-quality numbers alone do not tell a parent what to do about a commute, an outdoor errand, or an indoor routine. Generic AI text can sound specific while using old or invented data. SaansSaathi combines a provider response, its sample time, and explicit decision rules in three connected views:
+
+- **Today:** a source-labelled air report beside three verb-first checklist actions. On small screens, a top PM2.5 chip appears only when a fresh local PM2.5 value is available; it says whether the value is a station measurement or a model estimate. The done count tracks checked tasks in this browser, not cleaner air, lower exposure, or emissions saved.
+- **Plan:** compare lower-exposure, lower-emission, and balanced paths, select one for this visit, and use **Copy this path** to take its steps and source context elsewhere.
+- **Ask:** a compact follow-up panel with generated guidance using the selected location and source as context. If the model is unavailable, a clearly marked rule-based answer remains usable. Symptom and medication questions receive deterministic safety guidance without an air-data or model call. A data citation identifies the input, not independent verification of generated text.
+
+The task list includes indoor-air and travel choices, and an action can be shared. The app does not invent transit routes, collective participation, or numerical emissions savings.
+
+## First-use workflow
+
+1. Open Today. Three general checklist actions appear immediately while the app checks for an approximate Indian city.
+2. If a city is found, the app loads its air context automatically. Otherwise, choose a city through live India-wide search. Chosen search results are resolved again by their provider ID before the lookup, so a browser-supplied city name or coordinate cannot silently redefine that place. **Use my location** is optional; the browser may ask permission.
+3. Check off a useful task, select and optionally copy a Plan path, or ask a follow-up in the compact Ask panel. Optional preferences improve the plan after initial value.
+
+Approximate geolocation can be wrong, particularly with VPNs. The city name is visible and can always be changed. A local preview has no Cloudflare geolocation metadata, so choose a city there.
+
+## Data honesty
+
+The app tries [OpenAQ v3](https://docs.openaq.org/resources/latest) for nearby station measurements when `OPENAQ_API_KEY` is configured. OpenAQ reports pollutant concentrations; it does **not** directly provide India's CPCB AQI. If a fresh nearby measurement is unavailable, the app uses [Open-Meteo's air-quality model](https://open-meteo.com/en/docs/air-quality-api) and labels the result **modeled estimate**. Open-Meteo's `us_aqi` is a **US-scale, modeled AQI**, never an Indian AQI or a station observation. Station coverage and model precision vary by place. Both paths show the source and sample time; stale or failed data is not presented as current.
+
+For an observed station reading, the app applies its own **precaution heuristic** when the latest PM2.5 is at least 60 µg/m³ or PM10 is at least 100 µg/m³. This selects more cautious action wording. It is not a CPCB AQI category, a health threshold, or a claim about personal exposure.
+
+Advice is intentionally conservative: one current reading cannot prove a future “safe hour,” indoor air is not automatically cleaner, and houseplants are not a substitute for particulate filtration. These boundaries follow [WHO personal-intervention guidance](https://www.who.int/news-room/questions-and-answers/item/air-pollution-personal-interventions-and-risk-communication) and [EPA air-cleaner guidance](https://www.epa.gov/indoor-air-quality-iaq/guide-air-cleaners-home). The app is informational and does not diagnose or replace medical care.
+
+If a visitor asks for their exact personal pollution dose, Ask gives a deterministic limitation: one outdoor snapshot cannot calculate individual exposure. It may cite the air snapshot as context but does not send that question to Gemini.
+
+## How the solution works
+
+The browser and API use one `AirContext` contract. The server validates a location, verifies chosen cities by their [Open-Meteo geocoding ID](https://open-meteo.com/en/docs/geocoding-api), queries a measured source first when configured, and falls back to a labeled model estimate. A short, bounded in-memory air-snapshot cache reduces repeat provider calls without replacing the provider's sample time. Today, Plan, the source panel, and Ask use the same location, provider type, and observation time. Rules select practical actions; the generative endpoint obtains source context on the server rather than trusting an AQI supplied by the browser.
+
+City search keeps up to 100 public queries for five minutes in each Worker instance and combines simultaneous identical searches into one provider call. Chosen-city verification by provider ID has a separate bounded five-minute cache and also combines identical in-flight lookups. Air snapshots use a separate bounded two-minute cache; unavailable results are cached briefly. None of these caches changes the sample time or creates a durable user history.
+
+Precise coordinates are sent only after the visitor chooses the browser's location action. The app does not create accounts or keep persistent server-side location histories. The browser stores the selected city, optional preferences, and checked action IDs/text for the current IST day. Checked progress does not store coordinates or past-day history. The selected Plan path is session-only.
+
+## Run locally
+
+Requires Node.js 22 or newer and npm.
+
+```bash
+npm ci
+cp .env.example .env
+npm run dev
+```
+
+Open `http://localhost:8787`. Add the optional keys to your **local** `.env` file to exercise observed data and generated answers. Without keys, the real modeled-data path and grounded rule-based Ask fallback still work. Never commit `.env`.
+
+```bash
+npm run check
+```
+
+`check` runs TypeScript validation, automated tests, the deployable Worker build, and a submission-source size check. `npm run build` writes `dist/server/index.js` and copies the Sites hosting manifest into `dist/.openai/hosting.json`. The `dist` and `node_modules` directories are ignored by Git.
+
+## Configuration and deployment
+
+| Server setting | Purpose | Required? |
+| --- | --- | --- |
+| `OPENAQ_API_KEY` | Nearby measured station concentrations | Optional; model estimate is the fallback |
+| `GEMINI_API_KEY` | Generated guidance using source data as context | Optional for local exploration; required to demonstrate live GenAI answers |
+| `GEMINI_MODEL` | Model override | Optional; defaults to `gemini-3.5-flash-lite` |
+
+The Sites deployment configures `OPENAQ_API_KEY` and `GEMINI_API_KEY` as **Sites Secrets**; values are never placed in browser JavaScript, the hosting manifest, or the repository. This repository includes `.openai/hosting.json` for its Sites deployment. A public submission should include the actual live deployment URL and be checked in an anonymous browser before the form is submitted.
+
+### Request limits
+
+The public API uses 60-second, best-effort counters **within each Worker instance**:
+
+| Route | Per IP when `CF-Connecting-IP` is available | Instance-wide backstop |
+| --- | ---: | ---: |
+| City search | 30 | 600 |
+| Air context, including first load | 12 | 240 |
+| Ask | 6 | 120 |
+
+Without the Cloudflare IP header, only the instance-wide backstop applies. Outbound calls are also limited per instance: OpenAQ to 50/minute and 1,800/hour, Open-Meteo air data to 30/minute and 300/hour, and Gemini to 5/minute and 100/day. A public-route limit can return HTTP 429 with a wait-and-retry message. When the Gemini budget is exhausted, Ask returns labeled rule-based guidance. These counters are **not shared across instances** and are not a global abuse-prevention guarantee.
+
+## Project map
+
+| Path | Responsibility |
+| --- | --- |
+| `src/shared/` | Contracts, freshness checks, advice and plan decisions |
+| `src/server/` | HTTP routes, city and air providers, grounded Ask endpoint, page response |
+| `src/client/` | Accessible Today checklist, selected Plan path, compact Ask and source interactions |
+| `scripts/` | Deterministic build, local preview, submission-size check |
+| `tests/` | Data, fallback and user-decision behavior |
+
+## Assumptions and limits
+
+- The intended persona is a family making urban winter-smog decisions in India; the product works with India-wide city search and available coordinates, while station coverage varies.
+- A six-hour freshness threshold distinguishes nearby station data from stale readings. A modeled estimate is labelled and not passed off as observed. The short cache reduces repeat calls; it does not make an older provider sample newer.
+- Travel comparisons are qualitative unless the visitor supplies enough real trip detail. The app does not claim an exact route, exposure reduction, or carbon saving.
+- A model can still err. Generated text uses actual source context and is visibly labeled as guidance; its data citation does not verify every statement. Important actions remain available without it.
+- Today's completion count records checked tasks only. It is not an air-quality, health, or emissions impact metric; choosing a Plan path does not save a long-term plan.
+- Symptom and medication questions return safety guidance rather than a personalized medical assessment. A model answer that tries to give medication instructions is replaced by the rule-based fallback.
+- Open-Meteo's free noncommercial access and attribution terms apply to this prototype; review provider terms before any commercial deployment.
+
+## Submission materials
+
+See [submission checklist](docs/SUBMISSION_CHECKLIST.md), [demo script](docs/DEMO_SCRIPT.md), [LinkedIn draft](docs/LINKEDIN_DRAFT.md), [security notes](SECURITY.md), and [accessibility checklist](ACCESSIBILITY.md). The repository should be public, contain only `main`, and remain under 10 MB before submission. The organizer's three-attempt rule applies to the **submission form**; the final score counts.
