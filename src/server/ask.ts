@@ -77,22 +77,34 @@ export function validateAsk(body: unknown): AskRequest | null {
   return { question, city, preferences };
 }
 
-/** Match a question to an existing safe action when model generation is unavailable. */
-function selectFallbackAdvice(question: string, advice: [Advice, Advice, Advice]): Advice {
+/** Classify common practical questions for a useful answer when model generation is unavailable. */
+function fallbackIntent(question: string): 'school' | 'indoor' | 'travel' | 'general' {
   const lowerQuestion = question.toLowerCase();
-  return /indoor|inside|window|filter|cook|smoke/.test(lowerQuestion)
-    ? advice[1]
-    : /commute|travel|drive|car|bus|train|cycle|walk/.test(lowerQuestion)
-      ? advice[2]
-      : advice[0];
+  if (/school|pickup|pick-up|drop-?off/.test(lowerQuestion)) return 'school';
+  if (/indoor|inside|window|filter|cook|smoke/.test(lowerQuestion)) return 'indoor';
+  if (/shared? (?:ride|trip)|commute|travel|drive|car|bus|train|cycle|walk/.test(lowerQuestion)) return 'travel';
+  return 'general';
 }
 
 /** Give a useful, source-aware answer without implying that a model responded. */
-function buildFallback(context: AirContext, advice: [Advice, Advice, Advice], question: string): AskResponse {
-  const relevant = selectFallbackAdvice(question, advice);
+function buildFallback(context: AirContext, advice: [Advice, Advice, Advice], question: string, preferences: Preferences): AskResponse {
+  const intent = fallbackIntent(question);
   const reading = context.reading;
+  let relevant = advice[0];
+  let answer = `${relevant.action} ${relevant.reason}`;
+  if (intent === 'school') {
+    answer = hasExposureConcern(context, preferences)
+      ? 'For the school run today, use a shared ride or public transport if practical, choose a pickup point away from idling traffic, and keep waiting outside brief. This reading cannot identify a safe hour.'
+      : 'For the school run, choose a pickup point away from idling traffic and combine trips when practical. Check conditions again before a longer outdoor wait.';
+  } else if (intent === 'indoor') {
+    relevant = advice[1];
+    answer = 'Right now, stop incense or smoking in shared rooms. If you have a suitable HEPA air cleaner, run it in the room people use most. This outdoor reading cannot tell you what your indoor air is like.';
+  } else if (intent === 'travel') {
+    relevant = advice[2];
+    answer = `${advice[2].action} If you have a choice, wait away from busy traffic. This reading cannot compare individual routes or tell you a safe travel time.`;
+  }
   return {
-    answer: `${relevant.action} ${relevant.reason}${reading ? '' : ' This is general guidance.'}`,
+    answer: `${answer}${reading ? '' : ' This is general guidance.'}`,
     citedSourceUrl: reading?.sourceUrl ?? relevant.evidenceUrl,
     sampledAt: reading?.sampledAt ?? null,
     answerType: 'rule-based',
@@ -196,8 +208,15 @@ async function requestModelAnswer(prompt: { systemInstruction: string; input: st
       }),
       signal: AbortSignal.timeout(8000),
     });
-    return response.ok ? parseModelAnswer(await response.json()) : null;
+    if (!response.ok) {
+      console.warn('Gemini request returned status', response.status);
+      return null;
+    }
+    const answer = parseModelAnswer(await response.json());
+    if (!answer) console.warn('Gemini response had no usable answer');
+    return answer;
   } catch {
+    console.warn('Gemini request failed before a response');
     return null;
   }
 }
@@ -215,7 +234,7 @@ export async function answerQuestion(input: AskRequest, env: AskEnvironment): Pr
     sampledAt: context.reading?.sampledAt ?? null,
     answerType: 'rule-based', grounded: Boolean(context.reading), fallback: true,
   };
-  const fallback = buildFallback(context, advice, input.question);
+  const fallback = buildFallback(context, advice, input.question, preferences);
   if (!env.GEMINI_API_KEY?.trim()) return fallback;
   const prompt = buildModelPrompt(context, preferences, advice, input.question);
   const answer = await requestModelAnswer(prompt, env);

@@ -9,7 +9,7 @@ const ANSWER_PRESENTATION: Record<AskResponse['answerType'], { title: string; pr
   },
   'rule-based': {
     title: 'A next step for today',
-    provenance: 'Rule-based guidance · AI unavailable',
+    provenance: 'Built-in guidance',
   },
   'safety-guidance': {
     title: 'Safety guidance',

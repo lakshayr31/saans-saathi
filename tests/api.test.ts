@@ -191,9 +191,13 @@ test('Ask validates browser input and falls back clearly without a model key', a
     const answer = await answerQuestion({ question: 'How should I plan school pickup?', city }, {});
     assert.equal(answer.fallback, true);
     assert.equal(answer.grounded, true);
+    assert.match(answer.answer, /school run today.*shared ride or public transport/i);
     assert.equal((answer.answer.match(/safe hour/gi) ?? []).length, 1);
     assert.doesNotMatch(answer.answer, /single outdoor reading cannot tell us/i);
     assert.match(answer.citedSourceUrl ?? '', /open-meteo/);
+    const indoor = await answerQuestion({ question: 'What can I do about indoor air today?', city }, {});
+    assert.match(indoor.answer, /stop incense or smoking.*suitable HEPA air cleaner/i);
+    assert.match(indoor.answer, /cannot tell you what your indoor air is like/i);
   } finally {
     globalThis.fetch = previous;
   }
