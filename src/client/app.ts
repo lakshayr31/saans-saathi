@@ -22,6 +22,7 @@ let selectedGoal: PlanOption['goal'] = 'lowerExposure';
 let goalChosen = false;
 let pendingQuestion: string | null = null;
 let roomTimer = 0;
+let outcomeGeneration = 0;
 
 const GENERAL_CONTEXT: AirContext = {
   city: null,
@@ -229,6 +230,7 @@ function bindPreferences(): void {
       const advice = buildAdvice(payload.context, preferences);
       const plan = buildPlan(payload.context, preferences);
       payload = { ...payload, advice, plan };
+      clearContextOutcomes();
       renderDaily(payload.context, advice);
       renderPlan(plan, payload.context, selectedGoal, goalChosen);
       renderTodayPath();
@@ -273,7 +275,9 @@ function bindActionOutcomes(): void {
     } else if (outcome === 'transit') {
       showTransitOutcome('Transit search opened in Google Maps. Choose a stop or route there; SaansSaathi has not checked a route.');
     } else if (outcome === 'ride') {
-      showTransitOutcome(await shareRideInvite(payload.context));
+      const generation = outcomeGeneration;
+      const message = await shareRideInvite(payload.context);
+      if (generation === outcomeGeneration) showTransitOutcome(message);
     }
   });
   (document.getElementById('room-reset-stop') as HTMLButtonElement).addEventListener('click', () => {
@@ -286,7 +290,9 @@ function bindActionOutcomes(): void {
 }
 
 async function showOutdoorOutcome(advice: Advice, context: AirContext): Promise<void> {
+  const generation = outcomeGeneration;
   const result = await copyOutdoorNote(advice, context);
+  if (generation !== outcomeGeneration) return;
   const panel = document.getElementById('outdoor-output') as HTMLElement;
   const title = document.createElement('strong');
   title.textContent = result.ok ? 'Outdoor plan copied' : 'Outdoor plan ready to copy';
@@ -440,6 +446,7 @@ export async function loadContext(city: City | null): Promise<void> {
   contextController?.abort();
   const controller = new AbortController();
   contextController = controller;
+  clearContextOutcomes();
   const airCard = document.getElementById('air-card') as HTMLElement;
   airCard.setAttribute('aria-busy', 'true');
   (document.getElementById('answer-card') as HTMLElement).hidden = true;
@@ -495,6 +502,16 @@ export async function loadContext(city: City | null): Promise<void> {
     applyContext(context);
   } finally {
     if (contextController === controller) airCard.setAttribute('aria-busy', 'false');
+  }
+}
+
+/** Hide notes created for an earlier place or set of choices. */
+function clearContextOutcomes(): void {
+  outcomeGeneration += 1;
+  for (const id of ['outdoor-output', 'transit-output']) {
+    const panel = document.getElementById(id) as HTMLElement;
+    panel.hidden = true;
+    panel.replaceChildren();
   }
 }
 
