@@ -17,22 +17,43 @@ export async function fetchModeled(city: City, now = new Date()): Promise<AirRea
   url.searchParams.set('current', 'pm2_5,pm10,us_aqi');
   url.searchParams.set('domains', 'cams_global');
   url.searchParams.set('timeformat', 'unixtime');
-  if (!consumeModelCall()) return null;
+  if (!consumeModelCall()) {
+    console.warn('Air model request budget exhausted');
+    return null;
+  }
   const response = await fetch(url, { signal: AbortSignal.timeout(6500) });
-  if (!response.ok) return null;
+  if (!response.ok) {
+    console.warn('Air model returned HTTP', response.status);
+    return null;
+  }
   const payload: unknown = await response.json();
-  if (typeof payload !== 'object' || payload === null) return null;
+  if (typeof payload !== 'object' || payload === null) {
+    console.warn('Air model returned an invalid payload');
+    return null;
+  }
   const body = payload as Record<string, unknown>;
-  if (typeof body.current !== 'object' || body.current === null) return null;
+  if (typeof body.current !== 'object' || body.current === null) {
+    console.warn('Air model response has no current reading');
+    return null;
+  }
   const current = body.current as Record<string, unknown>;
   const timestamp = current.time;
-  if (typeof timestamp !== 'number' || !Number.isFinite(timestamp)) return null;
+  if (typeof timestamp !== 'number' || !Number.isFinite(timestamp)) {
+    console.warn('Air model response has no valid sample time');
+    return null;
+  }
   const sampledAt = new Date(timestamp * 1000).toISOString();
-  if (!isFresh(sampledAt, now, 3)) return null;
+  if (!isFresh(sampledAt, now, 3)) {
+    console.warn('Air model returned an old sample');
+    return null;
+  }
   const pm25 = typeof current.pm2_5 === 'number' && Number.isFinite(current.pm2_5) && current.pm2_5 >= 0 ? current.pm2_5 : null;
   const pm10 = typeof current.pm10 === 'number' && Number.isFinite(current.pm10) && current.pm10 >= 0 ? current.pm10 : null;
   const usAqi = typeof current.us_aqi === 'number' && Number.isFinite(current.us_aqi) && current.us_aqi >= 0 ? current.us_aqi : null;
-  if (pm25 === null && pm10 === null && usAqi === null) return null;
+  if (pm25 === null && pm10 === null && usAqi === null) {
+    console.warn('Air model response has no usable measures');
+    return null;
+  }
   const latitude = typeof body.latitude === 'number' && Number.isFinite(body.latitude) ? body.latitude : city.latitude;
   const longitude = typeof body.longitude === 'number' && Number.isFinite(body.longitude) ? body.longitude : city.longitude;
   return {

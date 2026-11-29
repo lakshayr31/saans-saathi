@@ -39,7 +39,8 @@ async function loadSnapshot(city: City, env: AirEnvironment, now: Date): Promise
           : 'Station measurements are not configured for this demo. Showing a CAMS model estimate.';
       return { reading: modeled, status: 'ready', fetchedAt, reason };
     }
-  } catch {
+  } catch (error) {
+    console.warn('Air model request failed', error instanceof Error ? error.name : 'unknown error');
     // The unavailable state below is more honest than a stale number.
   }
 
