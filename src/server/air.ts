@@ -16,10 +16,17 @@ const MAX_CACHE_ENTRIES = 100;
 const snapshots = new Map<string, CacheEntry>();
 const inFlight = new Map<string, InFlightEntry>();
 
+function safeModelFailureCode(error: unknown): string {
+  if (!(error instanceof Error)) return 'unknown';
+  if (/^MODEL_(?:HTTP_\d{3}|NO_CURRENT)$/.test(error.message)) return error.message;
+  return error.name;
+}
+
 /** Fetch public provider data once, without retaining any visitor identity or preferences. */
 async function loadSnapshot(city: City, env: AirEnvironment, now: Date): Promise<PublicSnapshot> {
   const fetchedAt = now.toISOString();
   let stationSourceUnavailable = false;
+  let modelFailureCode: string | null = null;
   if (env.OPENAQ_API_KEY?.trim()) {
     try {
       const observed = await fetchObserved(city, env.OPENAQ_API_KEY, now);
@@ -41,12 +48,13 @@ async function loadSnapshot(city: City, env: AirEnvironment, now: Date): Promise
     }
   } catch (error) {
     console.warn('Air model request failed', error instanceof Error ? error.name : 'unknown error');
+    modelFailureCode = safeModelFailureCode(error);
     // The unavailable state below is more honest than a stale number.
   }
 
   return {
     reading: null, status: 'unavailable', fetchedAt,
-    reason: 'Current local air data is unavailable. The actions shown are general guidance.',
+    reason: `Current local air data is unavailable. The actions shown are general guidance.${modelFailureCode ? ` Diagnostic: ${modelFailureCode}.` : ''}`,
   };
 }
 
