@@ -2,6 +2,8 @@
 
 **PromptWars Virtual, Challenge 6: Urban Air Quality Assistant**
 
+[Live public demo](https://saans-saathi-promptwars-2026.marvelousray1.chatgpt.site) · [Public GitHub repository](https://github.com/lakshayr31/saans-saathi)
+
 SaansSaathi is a daily task workspace for a family making choices on a polluted day. Today opens with useful general actions, then adds a location-matched air report when an approximate city is available or the visitor chooses one. No sign-up or questionnaire is required.
 
 ## The problem and approach
@@ -66,7 +68,7 @@ npm run check
 | `GEMINI_API_KEY` | Generated guidance using source data as context | Optional for local exploration; required to demonstrate live GenAI answers |
 | `GEMINI_MODEL` | Model override | Optional; defaults to `gemini-3.5-flash-lite` |
 
-The Sites deployment configures `OPENAQ_API_KEY` and `GEMINI_API_KEY` as **Sites Secrets**; values are never placed in browser JavaScript, the hosting manifest, or the repository. This repository includes `.openai/hosting.json` for its Sites deployment. A public submission should include the actual live deployment URL and be checked in an anonymous browser before the form is submitted.
+The [public Sites deployment](https://saans-saathi-promptwars-2026.marvelousray1.chatgpt.site) is live and was checked in an anonymous browser. That check displayed an OpenAQ station reading for Delhi and a Gemini-generated answer; other places may use a labelled model estimate or have unavailable data. `OPENAQ_API_KEY` and `GEMINI_API_KEY` are configured as **Sites Secrets**; values are never placed in browser JavaScript, the hosting manifest, or the repository. This repository includes `.openai/hosting.json` for its Sites deployment.
 
 ### Request limits
 

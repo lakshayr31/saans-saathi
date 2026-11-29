@@ -52,6 +52,27 @@ test('a high single observed PM reading prompts cautious activity advice without
   assert.match(action.reason, /screening level/i);
   assert.match(action.reason, new RegExp(`PM2\\.5 ${CAUTIOUS_PM25_UG_M3} or PM10 ${CAUTIOUS_PM10_UG_M3}`));
   assert.match(action.reason, /not an Indian AQI category/i);
+  const cautiousTravel = buildAdvice(observed, DEFAULT_PREFERENCES)[2];
+  assert.match(cautiousTravel.action, /public transport or a shared ride/i);
+  assert.match(cautiousTravel.action, /avoid unnecessary time near busy traffic/i);
+  assert.doesNotMatch(cautiousTravel.action, /walking|cycling/i);
   const below = { ...observed, reading: { ...observed.reading!, pm25: CAUTIOUS_PM25_UG_M3 - 0.1, pm10: CAUTIOUS_PM10_UG_M3 - 0.1 } };
   assert.equal(buildAdvice(below, DEFAULT_PREFERENCES)[0].title, 'Choose lower-traffic outdoor space');
+  assert.match(buildAdvice(below, DEFAULT_PREFERENCES)[2].action, /walking, or cycling/i);
+});
+
+test('modeled concern and sensitive households also favor lower-exposure travel', () => {
+  const modeled: AirContext = {
+    ...general,
+    reading: {
+      kind: 'modeled', provider: 'Open-Meteo / CAMS global model', station: null,
+      sampledAt: '2026-11-29T10:00:00Z', latitude: 28.6, longitude: 77.2,
+      pm25: 72.6, pm10: 75.2, usAqi: 229, stale: false,
+      sourceUrl: 'https://air-quality-api.open-meteo.com/v1/air-quality',
+    },
+  };
+  assert.match(buildAdvice(modeled, DEFAULT_PREFERENCES)[2].action, /public transport or a shared ride/i);
+  assert.match(buildAdvice(general, { ...DEFAULT_PREFERENCES, sensitiveHousehold: true })[2].action, /public transport or a shared ride/i);
+  assert.match(buildAdvice(modeled, { ...DEFAULT_PREFERENCES, travelMode: 'car' })[2].action, /Combine errands/i);
+  assert.match(buildAdvice(general, DEFAULT_PREFERENCES)[2].action, /walking, or cycling/i);
 });

@@ -1,6 +1,6 @@
 # LinkedIn post draft
 
-Replace bracketed links and the measured/modelled description with what the published app actually shows. The owner should review and publish this post.
+The live app and repository links are filled in. Replace the video placeholder and review the measured/modelled description against the recording before the owner publishes this post.
 
 I built **SaansSaathi** for PromptWars Virtual Challenge 6: a task-first urban air-quality workspace for everyday family decisions during winter smog.
 
@@ -10,8 +10,8 @@ The Today count means only “tasks checked” in that browser for the current d
 
 My main design rule was to be honest about the data. A station measurement and a modeled estimate are labelled differently. The app does not invent a current Indian AQI, a safe future hour, a transit route, a personal pollution dose, or a carbon-saving number. Its observed-PM caution rule is a product heuristic, not an official AQI category. When a model answer is unavailable, the core guidance still works.
 
-Try it: [LIVE_APP_URL]
-Code and README: [PUBLIC_GITHUB_URL]
+Try it: https://saans-saathi-promptwars-2026.marvelousray1.chatgpt.site
+Code and README: https://github.com/lakshayr31/saans-saathi
 Short demo: [SCREEN_RECORDING_URL]
 
 #PromptWars #GenAI #AirQuality #ClimateTech #Accessibility
