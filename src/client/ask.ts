@@ -41,7 +41,7 @@ export function renderAskContext(context: AirContext): void {
   } else if (context.city) {
     label.textContent = `${context.city.name} · No verified local reading. General guidance is available.`;
   } else {
-    label.textContent = 'Choose a city to use local air information in your answer.';
+    label.textContent = 'Choose a place to use local air information in your answer.';
   }
 }
 
@@ -54,7 +54,7 @@ export function renderAsk(state: AskState): void {
   const title = document.createElement('h2');
   const body = document.createElement('p');
   if ('status' in state) {
-    title.textContent = state.status === 'loading' ? 'Finding a useful answer' : state.status === 'empty' ? 'Choose a city first' : 'We could not answer just now';
+    title.textContent = state.status === 'loading' ? 'Finding a useful answer' : state.status === 'empty' ? 'Choose a place first' : 'We could not answer just now';
     body.textContent = state.message ?? (state.status === 'loading' ? 'Checking the selected place and latest available air data…' : 'Please try again.');
     card.append(title, body);
     if (state.status !== 'loading') focusResult(card);
@@ -90,7 +90,30 @@ export function renderAsk(state: AskState): void {
     meta.append(' ', source);
   }
   card.append(meta);
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'secondary-button answer-copy';
+  copy.textContent = 'Copy answer';
+  const copyStatus = document.createElement('span');
+  copyStatus.className = 'copy-status';
+  copyStatus.setAttribute('role', 'status');
+  copy.addEventListener('click', async () => {
+    const text = buildAnswerCopyText(state);
+    try {
+      await navigator.clipboard.writeText(text);
+      copyStatus.textContent = ' Answer copied.';
+    } catch {
+      copyStatus.textContent = ' Copy unavailable. Select the answer above to copy it.';
+    }
+  });
+  card.append(copy, copyStatus);
   focusResult(card);
+}
+
+/** Keep copied answers free of source URLs that may embed precise coordinates. */
+export function buildAnswerCopyText(state: AskResponse): string {
+  return [state.answer, answerPresentation(state).provenance, state.sampledAt ? `Source reading time: ${state.sampledAt}` : '']
+    .filter(Boolean).join('\n');
 }
 
 function focusResult(card: HTMLElement): void {
@@ -106,7 +129,7 @@ export async function submitQuestion(question: string, city: City | null, prefer
   const askButton = document.getElementById('ask-button') as HTMLButtonElement;
   const trimmed = question.trim();
   if (!city) {
-    renderAsk({ status: 'empty', message: 'Choose your city to get an answer using local air information. You can still use the general advice on Today.' });
+    renderAsk({ status: 'empty', message: 'Choose your place to get an answer using local air information. You can still use the general advice on Today.' });
     return;
   }
   if (!trimmed || trimmed.length > 500) {

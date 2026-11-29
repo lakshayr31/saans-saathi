@@ -7,7 +7,7 @@ const GOAL_LABELS: Record<PlanOption['goal'], string> = {
 };
 
 /** Select one path and keep its source and tradeoff visible. */
-export function renderPlan(options: PlanOption[], context: AirContext, selectedGoal: PlanOption['goal']): void {
+export function renderPlan(options: PlanOption[], context: AirContext, selectedGoal: PlanOption['goal'], chosen = false): void {
   const status = document.getElementById('plan-status') as HTMLElement;
   const selected = options.find((option) => option.goal === selectedGoal) ?? options[0];
 
@@ -18,21 +18,24 @@ export function renderPlan(options: PlanOption[], context: AirContext, selectedG
   } else if (context.status === 'unavailable') {
     status.textContent = 'Local data unavailable · General paths only';
   } else {
-    status.textContent = 'General paths · Choose a city for local context';
+    status.textContent = 'General paths · Choose a place for local context';
   }
 
   document.querySelectorAll<HTMLButtonElement>('#plan-goals [data-goal]').forEach((button) => {
-    const active = button.dataset.goal === selected?.goal;
+    const active = chosen && button.dataset.goal === selected?.goal;
     button.setAttribute('aria-pressed', String(active));
     button.classList.toggle('is-selected', active);
   });
-  if (selected) renderSelectedPlan(selected);
+  if (selected) renderSelectedPlan(selected, chosen);
 }
 
-function renderSelectedPlan(option: PlanOption): void {
+function renderSelectedPlan(option: PlanOption, chosen: boolean): void {
   const panel = document.getElementById('selected-plan') as HTMLElement;
+  panel.classList.toggle('is-ready', chosen);
   const title = document.createElement('h3');
   title.textContent = GOAL_LABELS[option.goal];
+  const state = document.createElement('p');
+  state.textContent = chosen ? 'Your path is ready for today.' : 'Choose a path above to use it today.';
   const steps = document.createElement('ol');
   for (const step of option.steps) {
     const item = document.createElement('li');
@@ -42,7 +45,7 @@ function renderSelectedPlan(option: PlanOption): void {
   const tradeoff = document.createElement('p');
   tradeoff.className = 'tradeoff';
   tradeoff.textContent = `Tradeoff: ${option.tradeoff}`;
-  panel.replaceChildren(title, steps, tradeoff);
+  panel.replaceChildren(title, state, steps, tradeoff);
   if (option.evidenceUrl.startsWith('https://')) {
     const source = document.createElement('a');
     source.href = option.evidenceUrl;
@@ -61,10 +64,21 @@ function renderSelectedPlan(option: PlanOption): void {
 
 /** Copy only the selected practical steps and their actual source context. */
 export async function copySelectedPlan(option: PlanOption, context: AirContext): Promise<string> {
+  const text = buildPlanCopyText(option, context);
+  try {
+    await navigator.clipboard.writeText(text);
+    return 'Selected path copied.';
+  } catch {
+    return 'Copying is unavailable in this browser.';
+  }
+}
+
+/** Share the plan and source label without a URL that may contain precise coordinates. */
+export function buildPlanCopyText(option: PlanOption, context: AirContext): string {
   const place = context.city?.provenance === 'precise' ? 'Your location' : context.city?.name ?? 'General guidance';
   const reading = context.reading;
   const source = reading
-    ? `${reading.kind === 'observed' ? 'Station measurement' : 'Model estimate'} · ${reading.provider} · ${formatTime(reading.sampledAt)} · ${reading.sourceUrl}`
+    ? `${reading.kind === 'observed' ? 'Station measurement' : 'Model estimate'} · ${reading.provider} · ${formatTime(reading.sampledAt)}`
     : 'No verified local reading';
   const text = [
     `${GOAL_LABELS[option.goal]} — ${place}`,
@@ -72,12 +86,7 @@ export async function copySelectedPlan(option: PlanOption, context: AirContext):
     `Tradeoff: ${option.tradeoff}`,
     `Source context: ${source}`,
   ].join('\n');
-  try {
-    await navigator.clipboard.writeText(text);
-    return 'Selected path copied.';
-  } catch {
-    return 'Copying is unavailable in this browser.';
-  }
+  return text;
 }
 
 function formatTime(iso: string): string {

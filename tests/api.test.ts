@@ -12,6 +12,7 @@ const city: City = {
 test('city search returns India locations from geocoding, not a hardcoded list', async () => {
   const previous = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).includes('photon.komoot.io')) return Response.json({ features: [] });
     assert.match(String(input), /geocoding-api\.open-meteo\.com/);
     return Response.json({ results: [
       { id: 1, name: 'Delhi', admin1: 'Delhi', country_code: 'IN', latitude: 28.61, longitude: 77.2 },
@@ -26,6 +27,85 @@ test('city search returns India locations from geocoding, not a hardcoded list',
     assert.equal(body.cities.length, 1);
     assert.equal(body.cities[0]?.name, 'Delhi');
     assert.equal(body.cities[0]?.provenance, 'chosen');
+  } finally {
+    globalThis.fetch = previous;
+  }
+});
+
+test('Photon neighborhood choice is reverified by OSM identity before Context and Ask', async () => {
+  const previous = globalThis.fetch;
+  const query = 'Bellandur, Bangalore';
+  const photonId = `photon:N:456016705:${encodeURIComponent(query)}`;
+  let photonCalls = 0;
+  const airUrls: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    if (url.host === 'photon.komoot.io') {
+      photonCalls += 1;
+      assert.equal(url.searchParams.get('q'), query);
+      assert.equal(url.searchParams.get('countrycode'), 'IN');
+      assert.equal(url.searchParams.get('osm_tag'), 'place');
+      return Response.json({ features: [
+        { type: 'Feature', geometry: { type: 'Point', coordinates: [77.6770417, 12.9292114] },
+          properties: { osm_type: 'N', osm_id: 456016705, osm_key: 'place', name: 'Bellanduru',
+            district: 'Bellandur', state: 'Karnataka', countrycode: 'IN' } },
+        { type: 'Feature', geometry: { type: 'Point', coordinates: [-70, 40] },
+          properties: { osm_type: 'N', osm_id: 999, osm_key: 'place', name: 'Foreign', countrycode: 'US' } },
+      ] });
+    }
+    if (url.host === 'geocoding-api.open-meteo.com') return Response.json({ results: [] });
+    if (url.host === 'air-quality-api.open-meteo.com') {
+      airUrls.push(String(url));
+      return Response.json({ current: {
+        time: Math.floor(Date.now() / 1000), pm2_5: 42, pm10: 60, us_aqi: 120,
+      } });
+    }
+    throw new Error('Unexpected provider');
+  }) as typeof fetch;
+  try {
+    const search = await routeApi(new Request(`https://example.test/api/cities?q=${encodeURIComponent(query)}`), {});
+    assert.equal(search?.status, 200);
+    const found = await search!.json() as { cities: City[] };
+    assert.equal(found.cities.length, 1);
+    assert.deepEqual(found.cities[0], {
+      id: photonId, name: 'Bellanduru', region: 'Bellandur · Karnataka',
+      latitude: 12.9292114, longitude: 77.6770417, provenance: 'chosen',
+    });
+    const context = await routeApi(new Request(
+      `https://example.test/api/context?origin=chosen&id=${encodeURIComponent(photonId)}&name=Spoofed&lat=6&lon=68`,
+    ), {});
+    assert.equal(context?.status, 200);
+    const contextBody = await context!.json() as { context: { city: City } };
+    assert.equal(contextBody.context.city.name, 'Bellanduru');
+    assert.equal(contextBody.context.city.region, 'Bellandur · Karnataka');
+    assert.ok(airUrls.some((url) => url.includes('latitude=12.9292') && url.includes('longitude=77.677')));
+    const ask = await routeApi(new Request('https://example.test/api/ask', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: 'How should I plan a school pickup?',
+        city: { ...found.cities[0], name: 'Spoofed', latitude: 6, longitude: 68 } }),
+    }), {});
+    assert.equal(ask?.status, 200);
+    assert.equal(photonCalls, 2); // Search plus one cached server verification shared with Ask.
+  } finally {
+    globalThis.fetch = previous;
+  }
+});
+
+test('Photon choice with an unverified OSM ID is rejected before air lookup', async () => {
+  const previous = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    calls += 1;
+    assert.match(String(input), /photon\.komoot\.io/);
+    return Response.json({ features: [] });
+  }) as typeof fetch;
+  try {
+    const id = `photon:N:456016706:${encodeURIComponent('Bellandur, Bangalore')}`;
+    const response = await routeApi(new Request(
+      `https://example.test/api/context?origin=chosen&id=${encodeURIComponent(id)}`,
+    ), {});
+    assert.equal(response?.status, 400);
+    assert.equal(calls, 1);
   } finally {
     globalThis.fetch = previous;
   }
@@ -419,6 +499,11 @@ test('city search coalesces normalized India queries and caches the public resul
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     calls += 1;
     const url = new URL(String(input));
+    if (url.host === 'photon.komoot.io') {
+      assert.equal(url.searchParams.get('countrycode'), 'IN');
+      await gate;
+      return Response.json({ features: [] });
+    }
     assert.equal(url.searchParams.get('countryCode'), 'IN');
     await gate;
     return Response.json({ results: [{
@@ -432,7 +517,7 @@ test('city search coalesces normalized India queries and caches the public resul
     const second = routeApi(new Request('https://example.test/api/cities?q=unique%20%20place', {
       headers: { 'CF-Connecting-IP': '203.0.113.83' },
     }), {});
-    assert.equal(calls, 1);
+    assert.equal(calls, 2);
     release();
     const responses = await Promise.all([first, second]);
     assert.ok(responses.every((response) => response?.status === 200));
@@ -440,7 +525,7 @@ test('city search coalesces normalized India queries and caches the public resul
       headers: { 'CF-Connecting-IP': '203.0.113.83' },
     }), {});
     assert.equal(cached?.status, 200);
-    assert.equal(calls, 1);
+    assert.equal(calls, 2);
   } finally {
     globalThis.fetch = previous;
   }
@@ -502,6 +587,7 @@ test('city and context routes return 429 after separate per-IP budgets', async (
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     providerCalls += 1;
     if (String(input).includes('geocoding-api')) return Response.json({ results: [] });
+    if (String(input).includes('photon.komoot.io')) return Response.json({ features: [] });
     return Response.json({ current: {
       time: Math.floor(Date.now() / 1000), pm2_5: 42, pm10: 60, us_aqi: 120,
     } });
@@ -527,7 +613,7 @@ test('city and context routes return 429 after separate per-IP budgets', async (
       headers: { 'CF-Connecting-IP': '203.0.113.84' },
     }), {});
     assert.equal(contextLimited?.status, 429);
-    assert.equal(providerCalls, 2);
+    assert.equal(providerCalls, 3);
   } finally {
     globalThis.fetch = previous;
   }

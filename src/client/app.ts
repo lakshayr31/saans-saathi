@@ -1,4 +1,4 @@
-import { DEFAULT_PREFERENCES, type Advice, type AirContext, type City, type ContextPayload, type Preferences } from '../shared/contracts';
+import { DEFAULT_PREFERENCES, type Advice, type AirContext, type City, type ContextPayload, type PlanOption, type Preferences } from '../shared/contracts';
 import { buildAdvice } from '../shared/advice';
 import { buildPlan } from '../shared/plan';
 import { renderToday, renderProgress } from './today';
@@ -6,8 +6,9 @@ import { copySelectedPlan, renderPlan } from './plan';
 import { renderData } from './data';
 import { renderAskContext, submitQuestion } from './ask';
 import { findCity, chooseCity } from './city';
-import { currentIndiaDay, dailyKey, readDailyCompletion, readPreferences, saveDailyCompletion, savePreferences } from './storage';
+import { currentIndiaDay, dailyKey, readDailyCompletion, readPreferences, readSelectedGoal, saveDailyCompletion, savePreferences, saveSelectedGoal } from './storage';
 import { shareAction } from './share';
+import { copyOutdoorNote, shareRideInvite } from './actionOutcomes';
 
 let preferences: Preferences = { ...DEFAULT_PREFERENCES };
 let payload: ContextPayload | null = null;
@@ -16,7 +17,10 @@ let contextController: AbortController | null = null;
 let announceTimer = 0;
 let indiaDay = currentIndiaDay();
 let completed = new Set<string>();
-let selectedGoal: 'lowerExposure' | 'lowerEmissions' | 'balanced' = 'lowerExposure';
+let selectedGoal: PlanOption['goal'] = 'lowerExposure';
+let goalChosen = false;
+let pendingQuestion: string | null = null;
+let roomTimer = 0;
 
 const GENERAL_CONTEXT: AirContext = {
   city: null,
@@ -30,8 +34,11 @@ const GENERAL_CONTEXT: AirContext = {
 export function initApp(): void {
   preferences = readPreferences();
   completed = readDailyCompletion(indiaDay);
+  const savedGoal = readSelectedGoal(indiaDay);
+  if (savedGoal) { selectedGoal = savedGoal; goalChosen = true; }
   renderDaily(GENERAL_CONTEXT, buildAdvice(GENERAL_CONTEXT, preferences));
-  renderPlan(buildPlan(GENERAL_CONTEXT, preferences), GENERAL_CONTEXT, selectedGoal);
+  renderPlan(buildPlan(GENERAL_CONTEXT, preferences), GENERAL_CONTEXT, selectedGoal, goalChosen);
+  renderTodayPath();
   renderAskContext(GENERAL_CONTEXT);
   renderData(GENERAL_CONTEXT);
   syncPreferenceControls();
@@ -41,6 +48,7 @@ export function initApp(): void {
   bindReadingControls();
   bindPreferences();
   bindTaskChecklist();
+  bindActionOutcomes();
   bindPlanSelection();
   bindAsk();
   bindSharing();
@@ -48,8 +56,30 @@ export function initApp(): void {
 }
 
 function bindNavigation(): void {
-  document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((button) => {
-    button.addEventListener('click', () => showView(button.dataset.view as 'today' | 'plan' | 'ask'));
+  document.querySelectorAll<HTMLAnchorElement>('.main-nav [data-view]').forEach((link) => {
+    link.addEventListener('click', () => {
+      const view = link.dataset.view;
+      if (view !== 'today' && view !== 'plan' && view !== 'ask') return;
+      setActiveNav(view);
+      const heading = document.getElementById(`${view}-heading`) as HTMLElement;
+      heading.setAttribute('tabindex', '-1');
+      window.setTimeout(() => heading.focus({ preventScroll: true }), 50);
+    });
+  });
+  const observer = new IntersectionObserver((entries) => {
+    const visible = entries.filter((entry) => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+    const view = visible?.target.id.replace('view-', '');
+    if (view === 'today' || view === 'plan' || view === 'ask') setActiveNav(view);
+  }, { rootMargin: '-12% 0px -55% 0px', threshold: [0, .25, .5] });
+  for (const view of ['today', 'plan', 'ask']) observer.observe(document.getElementById(`view-${view}`) as HTMLElement);
+}
+
+function setActiveNav(view: 'today' | 'plan' | 'ask'): void {
+  document.querySelectorAll<HTMLAnchorElement>('.main-nav [data-view]').forEach((link) => {
+    const active = link.dataset.view === view;
+    link.classList.toggle('is-active', active);
+    if (active) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
   });
 }
 
@@ -67,7 +97,11 @@ function bindCityPicker(): void {
   for (const id of ['city-button', 'choose-city-button', 'ask-choose-city']) {
     (document.getElementById(id) as HTMLButtonElement).addEventListener('click', openCityDialog);
   }
-  (document.getElementById('close-city-dialog') as HTMLButtonElement).addEventListener('click', () => dialog.close());
+  (document.getElementById('close-city-dialog') as HTMLButtonElement).addEventListener('click', () => {
+    pendingQuestion = null;
+    dialog.close();
+  });
+  dialog.addEventListener('cancel', () => { pendingQuestion = null; });
 
   let searchTimer = 0;
   let searchController: AbortController | null = null;
@@ -77,7 +111,7 @@ function bindCityPicker(): void {
     results.replaceChildren();
     const query = search.value.trim();
     if (query.length < 2) {
-      searchStatus.textContent = 'Type at least two letters to search cities across India.';
+      searchStatus.textContent = 'Type at least two letters to search places across India.';
       return;
     }
     searchStatus.textContent = 'Searching cities…';
@@ -89,7 +123,7 @@ function bindCityPicker(): void {
         if (controller.signal.aborted || search.value.trim() !== query) return;
         searchStatus.textContent = cities.length
           ? `${cities.length} matching places. Choose one to load its air data.`
-          : 'No matching city found. Try a nearby town or different spelling.';
+          : 'No matching place found. Try a nearby area or different spelling.';
         renderCityResults(cities, results, dialog);
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -123,6 +157,12 @@ function renderCityResults(cities: City[], results: HTMLUListElement, dialog: HT
       } else {
         announce(`Local air information for ${activeCity.name} is unavailable. General actions are shown.`);
       }
+      const question = pendingQuestion;
+      pendingQuestion = null;
+      if (question && activeCity?.id === city.id) {
+        (document.getElementById('view-ask') as HTMLElement).scrollIntoView({ block: 'start' });
+        void submitQuestion(question, activeCity, preferences);
+      }
     });
     row.append(button);
     results.append(row);
@@ -132,7 +172,7 @@ function renderCityResults(cities: City[], results: HTMLUListElement, dialog: HT
 function bindPreciseLocation(): void {
   (document.getElementById('precise-button') as HTMLButtonElement).addEventListener('click', () => {
     if (!navigator.geolocation) {
-      announce('This browser cannot share your location. Search for your city instead.');
+      announce('This browser cannot share your location. Search for your place instead.');
       return;
     }
     announce('Requesting your location. It is used for this lookup, not stored in this browser.');
@@ -156,10 +196,24 @@ function bindPreciseLocation(): void {
 }
 
 function bindReadingControls(): void {
+  const mobileToggle = document.getElementById('mobile-air-toggle') as HTMLButtonElement;
+  mobileToggle.addEventListener('click', () => {
+    const card = document.getElementById('air-card') as HTMLElement;
+    const open = !card.classList.contains('is-mobile-open');
+    card.classList.toggle('is-mobile-open', open);
+    mobileToggle.setAttribute('aria-expanded', String(open));
+    mobileToggle.textContent = open ? 'Hide air details' : 'Air details';
+    if (open) {
+      card.scrollIntoView({
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+        block: 'start',
+      });
+    }
+  });
   (document.getElementById('reading-data-button') as HTMLButtonElement).addEventListener('click', () => {
     const details = document.getElementById('data-details') as HTMLDetailsElement;
     details.open = true;
-    details.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    details.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
     details.querySelector('summary')?.focus();
   });
   (document.getElementById('retry-button') as HTMLButtonElement).addEventListener('click', () => { void loadContext(activeCity); });
@@ -175,7 +229,8 @@ function bindPreferences(): void {
       const plan = buildPlan(payload.context, preferences);
       payload = { ...payload, advice, plan };
       renderDaily(payload.context, advice);
-      renderPlan(plan, payload.context, selectedGoal);
+      renderPlan(plan, payload.context, selectedGoal, goalChosen);
+      renderTodayPath();
       (document.getElementById('answer-card') as HTMLElement).hidden = true;
     });
   }
@@ -203,14 +258,97 @@ function bindTaskChecklist(): void {
   });
 }
 
+function bindActionOutcomes(): void {
+  (document.getElementById('advice-list') as HTMLElement).addEventListener('click', async (event) => {
+    const control = (event.target as HTMLElement).closest<HTMLElement>('[data-outcome]');
+    if (!control || !payload) return;
+    const outcome = control.dataset.outcome;
+    if (outcome === 'outdoor') {
+      const advice = payload.advice.find((item) => item.id === 'exposure');
+      if (!advice) return;
+      await showOutdoorOutcome(advice, payload.context);
+    } else if (outcome === 'indoor') {
+      startRoomReset();
+    } else if (outcome === 'transit') {
+      showTransitOutcome('Transit search opened in Google Maps. Choose a stop or route there; SaansSaathi has not checked a route.');
+    } else if (outcome === 'ride') {
+      showTransitOutcome(await shareRideInvite(payload.context));
+    }
+  });
+  (document.getElementById('room-reset-stop') as HTMLButtonElement).addEventListener('click', () => {
+    window.clearInterval(roomTimer);
+    (document.getElementById('room-reset-status') as HTMLElement).textContent = 'Timer stopped. Mark only the steps you actually did.';
+  });
+  for (const id of ['room-smoke-step', 'room-filter-step']) {
+    (document.getElementById(id) as HTMLInputElement).addEventListener('change', updateRoomStepStatus);
+  }
+}
+
+async function showOutdoorOutcome(advice: Advice, context: AirContext): Promise<void> {
+  const result = await copyOutdoorNote(advice, context);
+  const panel = document.getElementById('outdoor-output') as HTMLElement;
+  const title = document.createElement('strong');
+  title.textContent = result.ok ? 'Outdoor plan copied' : 'Outdoor plan ready to copy';
+  const note = document.createElement('p');
+  note.textContent = result.text;
+  panel.replaceChildren(title, note);
+  panel.hidden = false;
+  panel.scrollIntoView({ block: 'nearest' });
+  announce(result.ok ? 'Outdoor plan copied. You can paste it into a message.' : 'Copy unavailable. Select the plan text to copy it.');
+}
+
+function updateRoomStepStatus(): void {
+  const done = ['room-smoke-step', 'room-filter-step']
+    .filter((step) => (document.getElementById(step) as HTMLInputElement).checked).length;
+  (document.getElementById('room-reset-status') as HTMLElement).textContent = `${done} of 2 room steps checked. This does not measure indoor air.`;
+}
+
+function startRoomReset(): void {
+  window.clearInterval(roomTimer);
+  for (const id of ['room-smoke-step', 'room-filter-step']) {
+    (document.getElementById(id) as HTMLInputElement).checked = false;
+  }
+  const panel = document.getElementById('room-reset') as HTMLElement;
+  const clock = document.getElementById('room-timer') as HTMLElement;
+  const status = document.getElementById('room-reset-status') as HTMLElement;
+  const deadline = performance.now() + 120_000;
+  panel.hidden = false;
+  status.textContent = 'Check only what you actually do.';
+  const tick = () => {
+    const remaining = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+    clock.textContent = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
+    if (remaining === 0) {
+      window.clearInterval(roomTimer);
+      status.textContent = 'Two minutes elapsed. Mark only the steps you actually did.';
+    }
+  };
+  tick();
+  roomTimer = window.setInterval(tick, 250);
+  panel.scrollIntoView({ block: 'nearest' });
+  announce('Room reset timer started. No action is marked done automatically.');
+}
+
+function showTransitOutcome(message: string): void {
+  const panel = document.getElementById('transit-output') as HTMLElement;
+  panel.textContent = message;
+  panel.hidden = false;
+  announce(message);
+}
+
 function bindPlanSelection(): void {
   (document.getElementById('plan-goals') as HTMLElement).addEventListener('click', (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-goal]');
     const goal = button?.dataset.goal;
     if (goal !== 'lowerExposure' && goal !== 'lowerEmissions' && goal !== 'balanced') return;
     selectedGoal = goal;
+    goalChosen = true;
+    saveSelectedGoal(ensureCurrentDay(), goal);
     const context = payload?.context ?? GENERAL_CONTEXT;
-    renderPlan(payload?.plan ?? buildPlan(context, preferences), context, selectedGoal);
+    renderPlan(payload?.plan ?? buildPlan(context, preferences), context, selectedGoal, goalChosen);
+    renderTodayPath();
+    (document.getElementById('selected-plan') as HTMLElement).scrollIntoView({
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start',
+    });
   });
   (document.getElementById('selected-plan') as HTMLElement).addEventListener('click', (event) => {
     if (!(event.target as HTMLElement).closest('[data-copy-plan]')) return;
@@ -226,12 +364,30 @@ function ensureCurrentDay(): string {
   if (current !== indiaDay) {
     indiaDay = current;
     completed = readDailyCompletion(current);
+    const savedGoal = readSelectedGoal(current);
+    selectedGoal = savedGoal ?? 'lowerExposure';
+    goalChosen = savedGoal !== null;
   }
   return indiaDay;
 }
 
 function renderDaily(context: AirContext, advice: Advice[]): void {
   renderToday(context, advice, completed, ensureCurrentDay());
+}
+
+function renderTodayPath(): void {
+  const panel = document.getElementById('today-path') as HTMLElement;
+  panel.hidden = !goalChosen;
+  if (!goalChosen) return;
+  const labels: Record<PlanOption['goal'], string> = {
+    lowerExposure: 'Reduce exposure', lowerEmissions: 'Lower emissions', balanced: 'Balance both',
+  };
+  const title = document.createElement('strong');
+  title.textContent = `Today's path: ${labels[selectedGoal]}`;
+  const link = document.createElement('a');
+  link.href = '#view-plan';
+  link.textContent = 'See your three steps';
+  panel.replaceChildren(title, ' · ', link);
 }
 
 function bindAsk(): void {
@@ -244,7 +400,12 @@ function bindAsk(): void {
     button.addEventListener('click', () => {
       const question = document.getElementById('question') as HTMLTextAreaElement;
       question.value = button.textContent?.trim() ?? '';
-      question.focus();
+      if (activeCity) void submitQuestion(question.value, activeCity, preferences);
+      else {
+        pendingQuestion = question.value;
+        openCityDialog();
+        announce('Choose a place, then your example question will be sent.');
+      }
     });
   });
 }
@@ -284,6 +445,8 @@ export async function loadContext(city: City | null): Promise<void> {
   (document.getElementById('source-line') as HTMLElement).textContent = 'Checking current air information…';
   (document.getElementById('source-strip') as HTMLElement).textContent = 'Checking current air information…';
   (document.getElementById('top-metric') as HTMLElement).hidden = true;
+  (document.getElementById('mobile-air-source') as HTMLElement).textContent = 'Checking current air information…';
+  (document.getElementById('mobile-air-metric') as HTMLElement).hidden = true;
   let locationRejected = false;
   let rateLimited = false;
   try {
@@ -308,7 +471,7 @@ export async function loadContext(city: City | null): Promise<void> {
       status: locationRejected ? 'general' : 'unavailable',
       fetchedAt: new Date().toISOString(),
       reason: locationRejected
-        ? 'This location could not be verified in India. Please choose a city.'
+        ? 'This location could not be verified in India. Please choose a place.'
         : rateLimited
           ? 'Air data is busy. Wait a moment, then try again.'
           : 'The data service could not be reached.',
@@ -341,32 +504,17 @@ function applyContext(context: AirContext): void {
   };
   syncAskCityGate(activeCity);
   renderDaily(context, payload.advice);
-  renderPlan(payload.plan, context, selectedGoal);
+  renderPlan(payload.plan, context, selectedGoal, goalChosen);
+  renderTodayPath();
   renderAskContext(context);
   renderData(context);
-  (document.getElementById('header-city') as HTMLElement).textContent = activeCity?.name ?? 'Choose a city';
-  (document.getElementById('choose-city-button') as HTMLButtonElement).textContent = activeCity ? 'Change city' : 'Choose a city';
+  (document.getElementById('header-city') as HTMLElement).textContent = activeCity?.name ?? 'Choose a place';
+  (document.getElementById('choose-city-button') as HTMLButtonElement).textContent = activeCity ? 'Change place' : 'Choose a place';
   (document.getElementById('location-note') as HTMLElement).textContent = activeCity?.provenance === 'precise'
     ? 'Using your coordinates for this lookup. They are not stored in this browser.'
     : activeCity?.provenance === 'inferred'
-      ? 'Approximate location. Change city if this is not right.'
-      : activeCity ? 'City selected by you. No account needed.' : 'No account or questionnaire needed.';
-}
-
-function showView(view: 'today' | 'plan' | 'ask'): void {
-  for (const name of ['today', 'plan', 'ask'] as const) {
-    (document.getElementById(`view-${name}`) as HTMLElement).hidden = name !== view;
-  }
-  document.querySelectorAll<HTMLButtonElement>('.main-nav [data-view]').forEach((button) => {
-    const selected = button.dataset.view === view;
-    button.classList.toggle('is-active', selected);
-    if (selected) button.setAttribute('aria-current', 'page');
-    else button.removeAttribute('aria-current');
-  });
-  const heading = document.getElementById(`${view}-heading`) as HTMLElement;
-  heading.setAttribute('tabindex', '-1');
-  heading.focus({ preventScroll: true });
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+      ? 'Approximate location. Change place if this is not right.'
+      : activeCity ? 'Place selected by you. No account needed.' : 'No account or questionnaire needed.';
 }
 
 function syncAskCityGate(city: City | null): void {

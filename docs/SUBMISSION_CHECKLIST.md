@@ -5,18 +5,19 @@ Use this before spending an attempt in the Hack2skill form. The exact logged-in 
 - [x] Repository is public and anonymous visitors can read it.
 - [x] Repository has only the `main` branch and is under 10 MB (0.23 MB source at the verified check).
 - [x] README explains the vertical, approach, logic, assumptions, setup, and live URL.
-- [x] `npm run check` passed with 46 tests, and the live app loaded in an anonymous browser.
+- [x] `npm run check` passed with 54 tests, and the live app loaded in an anonymous browser.
 - [x] The live app showed an OpenAQ Delhi station reading and a Gemini-generated answer.
-- [ ] Complete live walkthrough: provider/time and observed-versus-modeled states, city search, optional precise location, Today checklist, selected Plan path, and compact Ask fallback.
-- [ ] On mobile, the PM2.5 chip appears only for a fresh local value and includes a station/model source label; Today task titles start with actions.
+- [ ] Complete live one-page walkthrough: Today, Plan, and Ask sections; source/time and observed-versus-modeled states; city/neighborhood search; optional precise location; checklist and Ask fallback.
+- [ ] Desktop air card remains visible while scrolling; mobile sticky summary names the station/model source and shows PM2.5 only for a fresh local value. Today task titles start with actions.
+- [ ] One-tap actions work live: fresh-source outdoor note or general/stale wording with manual-copy fallback, two-minute room reset without automatic task completion, public-transport search without app coordinates, and neutral shared-ride invite.
 - [ ] Today progress counts checked tasks only, persists for the current IST day in the browser, and is never presented as measured air, health, or emissions impact.
-- [ ] Plan selection is clearly a session choice; **Copy this path** includes steps and source context, not a saved or verified outcome.
+- [ ] Plan selection lasts only for the current IST day in this browser; **Copy this path** includes steps and source context, not a verified outcome.
 - [ ] Symptom/medication questions show safety guidance without an AI or air-data citation; 429 limits show a friendly retry message.
 - [ ] Personal pollution-dose questions give deterministic limitation text; a spent Gemini budget shows labeled rule-based guidance.
-- [ ] Chosen-city lookup uses the provider city ID; a modified name or coordinate is not accepted as the canonical result.
+- [ ] Chosen city/neighborhood lookup uses its provider ID; a modified name or coordinate is not accepted as the canonical result. Photon/OSM attribution is visible in place search.
 - [ ] A generated answer is described as guidance with an input-data citation, not as independently verified advice.
 - [x] Both provider keys are configured as Sites Secrets; no values are committed.
-- [x] README documents the per-instance city-query cache, public route budgets, and OpenAQ/Open-Meteo/Gemini call budgets as best effort rather than global guarantees.
+- [x] README documents per-instance place-query caches and public route/provider budgets, including Photon fair-use limits, as best effort rather than global guarantees.
 - [ ] LinkedIn narrative is published by the owner and its URL is ready.
 - [ ] Screen recording shows the live app and its actual data, and its URL is ready.
 - [ ] Four form fields are collected: deployed app URL, public GitHub URL, LinkedIn URL, screen-recording URL.

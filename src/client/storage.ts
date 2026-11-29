@@ -1,9 +1,29 @@
-import { DEFAULT_PREFERENCES, type Advice, type Preferences } from '../shared/contracts';
+import { DEFAULT_PREFERENCES, type Advice, type PlanOption, type Preferences } from '../shared/contracts';
 
 const KEY = 'saanssaathi-preferences';
 const MODES = new Set(['car', 'transit', 'walk', 'cycle', 'mixed']);
 const OUTDOOR = new Set(['little', 'some', 'a_lot']);
 const DAILY_KEY = 'saanssaathi-daily';
+const GOAL_KEY = 'saanssaathi-goal';
+
+/** A chosen path is remembered only for the current India calendar day. */
+export function readSelectedGoal(date: string): PlanOption['goal'] | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(GOAL_KEY) ?? 'null') as { date?: unknown; goal?: unknown } | null;
+    return saved?.date === date && (saved.goal === 'lowerExposure' || saved.goal === 'lowerEmissions' || saved.goal === 'balanced')
+      ? saved.goal : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSelectedGoal(date: string, goal: PlanOption['goal']): void {
+  try {
+    localStorage.setItem(GOAL_KEY, JSON.stringify({ date, goal }));
+  } catch {
+    // A blocked browser store does not stop this visit's plan.
+  }
+}
 
 /** Use the India calendar day so completion does not roll over at another timezone's midnight. */
 export function currentIndiaDay(): string {

@@ -3,6 +3,7 @@ import { DEFAULT_PREFERENCES } from '../shared/contracts';
 import { isWithinIndiaBounds } from '../shared/geo';
 import { buildAdvice, hasExposureConcern } from '../shared/advice';
 import { getAirContext, type AirEnvironment } from './air';
+import { isValidChosenCityId } from './location';
 import { createProviderBudget } from './providerBudget';
 
 export interface AskEnvironment extends AirEnvironment {
@@ -19,7 +20,7 @@ const consumeModelBudget = createProviderBudget([
 
 /** A chosen place carries only an ID until the server resolves it. */
 function parseChosenCity(raw: Record<string, unknown>): City | null {
-  if (typeof raw.id !== 'string' || !/^\d{1,12}$/.test(raw.id)) return null;
+  if (typeof raw.id !== 'string' || !isValidChosenCityId(raw.id)) return null;
   return { id: raw.id, name: 'Chosen city', region: '', latitude: 0, longitude: 0, provenance: 'chosen' };
 }
 

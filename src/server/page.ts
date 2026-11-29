@@ -24,34 +24,62 @@ export function renderPage(clientJs: string, css: string): Response {
         <span>saans<span class="brand-accent">saathi</span></span>
       </a>
       <nav class="main-nav" aria-label="Main navigation">
-        <button type="button" class="nav-button is-active" data-view="today" aria-current="page">Today</button>
-        <button type="button" class="nav-button" data-view="plan">Plan</button>
-        <button type="button" class="nav-button" data-view="ask">Ask</button>
+        <a class="nav-button is-active" data-view="today" href="#view-today" aria-current="location">Today</a>
+        <a class="nav-button" data-view="plan" href="#view-plan">Plan</a>
+        <a class="nav-button" data-view="ask" href="#view-ask">Ask</a>
       </nav>
       <button type="button" class="city-button" id="city-button" aria-haspopup="dialog" aria-controls="city-dialog">
         <span class="city-pin" aria-hidden="true">●</span>
-        <span id="header-city">Choose a city</span>
+        <span id="header-city">Choose a place</span>
       </button>
     </div>
   </header>
 
-  <main id="main-content">
+  <main id="main-content" class="workspace-shell">
+    <div class="mobile-air-summary" id="mobile-air-summary" aria-live="polite">
+      <div><strong id="mobile-air-title">General guidance</strong><span id="mobile-air-source">Choose a place for local air information</span></div>
+      <span id="mobile-air-metric" hidden></span>
+      <button type="button" id="mobile-air-toggle" aria-controls="air-card" aria-expanded="false">Air details</button>
+    </div>
+    <aside class="air-card" id="air-card" aria-live="polite" aria-busy="false" aria-label="Current air information">
+      <div class="card-topline">
+        <span class="status-pill" id="reading-kind">General guidance</span>
+        <span class="card-topline-label">AIR CONTEXT</span>
+      </div>
+      <h2 id="air-headline">Start with useful steps</h2>
+      <p class="air-description" id="air-description">Choose a place for local information</p>
+      <div class="metric-row" id="metrics" hidden></div>
+      <p class="source-line" id="source-line">No local reading is shown yet.</p>
+      <p class="air-caution" id="air-caution">A single outdoor reading cannot identify a safe hour or measure your indoor air.</p>
+      <div class="reading-footer">
+        <button type="button" class="inline-link" id="reading-data-button">Source and limits</button>
+        <button type="button" class="inline-link" id="retry-button" hidden>Try again</button>
+      </div>
+      <div id="about-data">
+        <details id="data-details">
+          <summary>How this reading works</summary>
+          <div id="data-content"><p>Choose a place to see source details.</p></div>
+        </details>
+      </div>
+    </aside>
+    <div class="workspace-content">
     <section class="view today-view" id="view-today" aria-labelledby="today-heading">
       <div class="workspace-heading">
         <div>
           <p class="eyebrow">YOUR DAILY PLAN</p>
           <h1 id="today-heading">Today</h1>
           <div class="source-summary">
-            <p id="source-strip">General guidance · Choose a city for local air information</p>
+            <p id="source-strip">General guidance · Choose a place for local air information</p>
             <span class="top-metric" id="top-metric" hidden></span>
           </div>
         </div>
         <div class="workspace-controls">
-          <button type="button" class="secondary-button" id="choose-city-button">Choose a city</button>
+          <button type="button" class="secondary-button" id="choose-city-button">Choose a place</button>
           <button type="button" class="text-button" id="precise-button">Use my location</button>
         </div>
       </div>
       <p class="location-note" id="location-note">No account or questionnaire needed.</p>
+      <div class="today-path" id="today-path" hidden aria-live="polite"></div>
 
       <div class="daily-layout">
         <div class="task-panel">
@@ -67,6 +95,16 @@ export function renderPage(clientJs: string, css: string): Response {
             <article class="task-row"><div class="task-main"><input type="checkbox" id="starter-task-2"><div><label for="starter-task-2">Reduce indoor smoke</label><p>Keep smoke and other particle sources out of living spaces.</p></div></div></article>
             <article class="task-row"><div class="task-main"><input type="checkbox" id="starter-task-3"><div><label for="starter-task-3">Choose a lower-emission trip</label><p>For a suitable trip, compare shared travel with driving alone.</p></div></div></article>
           </div>
+          <div class="action-output" id="outdoor-output" hidden aria-live="polite" tabindex="-1"></div>
+          <div class="action-output" id="room-reset" hidden>
+            <div class="action-output-head"><strong>Room reset in progress</strong><span id="room-timer">2:00</span></div>
+            <p>The timer helps you focus. It does not measure indoor air.</p>
+            <label><input type="checkbox" id="room-smoke-step"> Check for smoke or incense and stop it if present</label>
+            <label><input type="checkbox" id="room-filter-step"> Use a suitable HEPA cleaner if you have one</label>
+            <p id="room-reset-status" role="status">Check only what you actually do.</p>
+            <button type="button" class="text-button" id="room-reset-stop">Stop timer</button>
+          </div>
+          <div class="action-output" id="transit-output" hidden aria-live="polite"></div>
           <div class="task-outcome" id="task-outcome" hidden>
             <span aria-hidden="true">✓</span>
             <div><strong>Today's choices completed</strong><p>Three actions checked for this day.</p></div>
@@ -74,50 +112,29 @@ export function renderPage(clientJs: string, css: string): Response {
           <p class="progress-note">Progress shows only actions checked here, not a measured change in air quality.</p>
         </div>
 
-        <aside class="air-card" id="air-card" aria-live="polite" aria-busy="false" aria-label="Current air information">
-          <div class="card-topline">
-            <span class="status-pill" id="reading-kind">General guidance</span>
-            <span class="card-topline-label">AIR CONTEXT</span>
-          </div>
-          <h2 id="air-headline">Start with useful steps</h2>
-          <p class="air-description" id="air-description">Choose a city for local information</p>
-          <div class="metric-row" id="metrics" hidden></div>
-          <p class="source-line" id="source-line">No local reading is shown yet.</p>
-          <p class="air-caution" id="air-caution">A single outdoor reading cannot identify a safe hour or measure your indoor air.</p>
-          <div class="reading-footer">
-            <button type="button" class="inline-link" id="reading-data-button">Source and limits</button>
-            <button type="button" class="inline-link" id="retry-button" hidden>Try again</button>
-          </div>
-          <div id="about-data">
-            <details id="data-details">
-              <summary>How this reading works</summary>
-              <div id="data-content"><p>Choose a city to see source details.</p></div>
-            </details>
-          </div>
-        </aside>
       </div>
     </section>
 
-    <section class="view plan-view" id="view-plan" aria-labelledby="plan-heading" hidden>
+    <section class="view plan-view" id="view-plan" aria-labelledby="plan-heading">
       <div class="workspace-heading">
         <div>
           <p class="eyebrow">CHOOSE A PATH</p>
-          <h1 id="plan-heading">Plan</h1>
-          <p id="plan-status">Start with these general paths. Choose a city for local context.</p>
+          <h2 class="section-title" id="plan-heading">Plan</h2>
+          <p id="plan-status">Start with these general paths. Choose a place for local context.</p>
         </div>
       </div>
       <div class="plan-workspace">
         <div class="plan-main">
           <h2>What matters most today?</h2>
           <div class="goal-switch" id="plan-goals" role="group" aria-label="Choose a plan goal">
-            <button type="button" data-goal="lowerExposure" aria-pressed="true">Reduce exposure</button>
+            <button type="button" data-goal="lowerExposure" aria-pressed="false">Reduce exposure</button>
             <button type="button" data-goal="lowerEmissions" aria-pressed="false">Lower emissions</button>
             <button type="button" data-goal="balanced" aria-pressed="false">Balance both</button>
           </div>
           <div class="selected-plan" id="selected-plan" aria-live="polite">
             <h3>Reduce exposure</h3>
             <ol><li>Keep optional outdoor activity flexible.</li><li>Choose a route away from heavy traffic when possible.</li><li>Reduce particle sources indoors.</li></ol>
-            <p>Choose a city to see the source behind this path.</p>
+            <p>Choose a place to see the source behind this path.</p>
           </div>
         </div>
         <aside class="preference-panel">
@@ -151,19 +168,19 @@ export function renderPage(clientJs: string, css: string): Response {
       </div>
     </section>
 
-    <section class="view ask-view" id="view-ask" aria-labelledby="ask-heading" hidden>
+    <section class="view ask-view" id="view-ask" aria-labelledby="ask-heading">
       <div class="workspace-heading">
         <div>
           <p class="eyebrow">A PRACTICAL FOLLOW-UP</p>
-          <h1 id="ask-heading">Ask</h1>
-          <p id="ask-context">Choose a city to use local air information in your answer.</p>
+          <h2 class="section-title" id="ask-heading">Ask</h2>
+          <p id="ask-context">Choose a place to use local air information in your answer.</p>
         </div>
       </div>
       <div class="ask-layout">
         <div class="ask-main">
           <div class="ask-city-gate" id="ask-city-gate">
-            <p>Choose a city first so your answer can use local air information.</p>
-            <button type="button" class="secondary-button" id="ask-choose-city">Choose a city</button>
+            <p>Choose a place first so your answer can use local air information.</p>
+            <button type="button" class="secondary-button" id="ask-choose-city">Choose a place</button>
           </div>
           <form id="ask-form">
             <label for="question">Your question</label>
@@ -185,6 +202,7 @@ export function renderPage(clientJs: string, css: string): Response {
         </aside>
       </div>
     </section>
+    </div>
   </main>
 
   <footer class="site-footer">
@@ -198,13 +216,14 @@ export function renderPage(clientJs: string, css: string): Response {
     <div class="dialog-head">
       <div>
         <p class="eyebrow">Find your place</p>
-        <h2 id="city-dialog-heading">Choose a city in India</h2>
+        <h2 id="city-dialog-heading">Choose a place in India</h2>
       </div>
       <button type="button" id="close-city-dialog" class="icon-button" aria-label="Close city search">×</button>
     </div>
-    <label for="city-search">Search by city name</label>
-    <input id="city-search" type="search" autocomplete="off" placeholder="Start typing your city">
+    <label for="city-search">Search city or neighborhood</label>
+    <input id="city-search" type="search" autocomplete="off" placeholder="Try Bellandur, Bengaluru">
     <p class="dialog-help" id="city-search-status" aria-live="polite">Search across India. Results come from a live geocoding service.</p>
+    <p class="dialog-attribution">City and neighborhood search: Open-Meteo and Photon · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></p>
     <ul id="city-results" class="city-results" aria-label="City results"></ul>
   </dialog>
   <div class="live-status" id="live-status" role="status" aria-live="polite"></div>

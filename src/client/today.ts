@@ -1,10 +1,11 @@
 import type { Advice, AirContext } from '../shared/contracts';
 import { dailyKey } from './storage';
+import { buildTransitSearchUrl } from './actionOutcomes';
 
 /** Keep the source, visible tasks, and checked progress on one air context. */
 export function renderToday(context: AirContext, advice: Advice[], completed: Set<string>, date: string, animate = false): void {
   renderReading(context);
-  renderTaskList(advice, completed, date);
+  renderTaskList(context, advice, completed, date);
   renderProgress(advice, completed, date, animate);
 }
 
@@ -52,12 +53,33 @@ function renderReading(context: AirContext): void {
   } else {
     kind.textContent = 'General guidance';
     headline.textContent = 'Start with useful steps';
-    description.textContent = context.reason ?? 'Choose a city for local information';
+    description.textContent = context.reason ?? 'Choose a place for local information';
     source.textContent = 'No local reading is shown yet.';
-    strip.textContent = 'General guidance · Choose a city for local air information';
+    strip.textContent = 'General guidance · Choose a place for local air information';
     taskContext.textContent = 'General actions you can use now.';
   }
   renderMetrics(context);
+  renderMobileAirSummary(context);
+}
+
+/** Keep the sticky mobile summary on the same reading and timestamp as the full card. */
+function renderMobileAirSummary(context: AirContext): void {
+  const title = document.getElementById('mobile-air-title') as HTMLElement;
+  const source = document.getElementById('mobile-air-source') as HTMLElement;
+  const metric = document.getElementById('mobile-air-metric') as HTMLElement;
+  const reading = context.reading;
+  metric.hidden = true;
+  if (reading && context.city) {
+    title.textContent = context.city.provenance === 'precise' ? 'Your location' : context.city.name;
+    source.textContent = `${reading.kind === 'observed' ? 'Station measurement' : 'Model estimate'} · ${reading.provider}${reading.station ? ` · ${reading.station}` : ''} · ${formatTime(reading.sampledAt)}${reading.stale ? ' · Older data' : ''}`;
+    if (context.status === 'ready' && !reading.stale && reading.pm25 !== null && Number.isFinite(reading.pm25)) {
+      metric.textContent = `PM2.5 ${formatParticle(reading.pm25)} µg/m³`;
+      metric.hidden = false;
+    }
+  } else {
+    title.textContent = context.status === 'unavailable' ? 'Local data unavailable' : 'General guidance';
+    source.textContent = context.reason ?? 'Choose a place for local air information';
+  }
 }
 
 function renderMetrics(context: AirContext): void {
@@ -86,33 +108,80 @@ function renderMetrics(context: AirContext): void {
   metrics.hidden = metrics.childElementCount === 0;
 }
 
-function renderTaskList(advice: Advice[], completed: Set<string>, date: string): void {
+function renderTaskList(context: AirContext, advice: Advice[], completed: Set<string>, date: string): void {
   const list = document.getElementById('advice-list') as HTMLElement;
   list.replaceChildren();
   for (const [index, item] of advice.slice(0, 3).entries()) {
-    list.append(createTaskRow(item, index, completed.has(dailyKey(item, date)), date));
+    list.append(createTaskRow(item, context, index, completed.has(dailyKey(item, date)), date));
   }
 }
 
-function createTaskRow(item: Advice, index: number, checked: boolean, date: string): HTMLElement {
+function createTaskRow(item: Advice, context: AirContext, index: number, checked: boolean, date: string): HTMLElement {
   const row = document.createElement('article');
   row.className = `task-row${checked ? ' is-done' : ''}`;
   const main = document.createElement('div');
   main.className = 'task-main';
+  const copy = document.createElement('div');
+  const title = document.createElement('h3');
+  title.className = 'task-heading';
+  title.textContent = item.title;
+  const action = document.createElement('p');
+  action.textContent = item.action;
+  copy.append(title, action);
+  main.append(copy);
+  const controls = createTaskActions(item, context, index, checked, date);
+  row.append(main, controls, createTaskEvidence(item));
+  return row;
+}
+
+function createTaskActions(item: Advice, context: AirContext, index: number, checked: boolean, date: string): HTMLElement {
+  const controls = document.createElement('div');
+  controls.className = 'task-actions';
+  if (item.id === 'travel') {
+    const transit = document.createElement('a');
+    transit.className = 'primary-button task-primary';
+    transit.href = buildTransitSearchUrl(context.city).href;
+    transit.target = '_blank';
+    transit.rel = 'noopener noreferrer';
+    transit.dataset.outcome = 'transit';
+    transit.textContent = context.city?.provenance === 'chosen' ? `Find transit in ${context.city.name}` : 'Find transit near me';
+    controls.append(transit);
+    const ride = document.createElement('button');
+    ride.type = 'button';
+    ride.className = 'text-button';
+    ride.dataset.outcome = 'ride';
+    ride.textContent = 'Ask to share a ride';
+    controls.append(ride);
+  } else {
+    const outcome = document.createElement('button');
+    outcome.type = 'button';
+    outcome.className = 'primary-button task-primary';
+    outcome.dataset.outcome = item.id === 'indoor' ? 'indoor' : 'outdoor';
+    outcome.textContent = item.id === 'indoor' ? 'Start a 2-minute room reset' : "Copy today's outdoor plan";
+    controls.append(outcome);
+  }
+
+  const doneLabel = document.createElement('label');
+  doneLabel.className = 'task-done-label';
   const checkbox = document.createElement('input');
   checkbox.type = 'checkbox';
   checkbox.id = `task-${index}`;
   checkbox.dataset.taskKey = dailyKey(item, date);
   checkbox.checked = checked;
-  const copy = document.createElement('div');
-  const label = document.createElement('label');
-  label.htmlFor = checkbox.id;
-  label.textContent = item.title;
-  const action = document.createElement('p');
-  action.textContent = item.action;
-  copy.append(label, action);
-  main.append(checkbox, copy);
+  checkbox.setAttribute('aria-label', `Mark ${item.title} done`);
+  doneLabel.append(checkbox, 'Mark done');
+  controls.append(doneLabel);
+  const share = document.createElement('button');
+  share.type = 'button';
+  share.className = 'task-share';
+  share.dataset.shareIndex = String(index);
+  share.textContent = 'Share';
+  share.setAttribute('aria-label', `Share ${item.title}`);
+  controls.append(share);
+  return controls;
+}
 
+function createTaskEvidence(item: Advice): HTMLDetailsElement {
   const detail = document.createElement('details');
   const summary = document.createElement('summary');
   summary.textContent = 'Why this helps';
@@ -129,13 +198,7 @@ function createTaskRow(item: Advice, index: number, checked: boolean, date: stri
     source.textContent = 'Open guidance source';
     detail.append(source);
   }
-  const share = document.createElement('button');
-  share.type = 'button';
-  share.className = 'task-share';
-  share.dataset.shareIndex = String(index);
-  share.textContent = 'Share';
-  row.append(main, detail, share);
-  return row;
+  return detail;
 }
 
 /** Animate only an actual checkbox change, never an environmental outcome. */
