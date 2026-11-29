@@ -23,9 +23,20 @@ function answerPresentation(state: AskResponse): { title: string; provenance: st
   return {
     ...presentation,
     grounding: presentation.grounding ?? (state.grounded
-      ? 'Uses the selected air snapshot. The linked source identifies the air reading; it does not verify every suggestion.'
+      ? 'Based on the selected air reading. The source verifies the reading only.'
       : 'No verified local reading was used.'),
   };
+}
+
+/** Turn a short answer into scannable steps without changing its wording. */
+export function splitAnswerSteps(answer: string): string[] {
+  const lines = answer.trim().split(/\n+/).map((line) => line.trim()).filter(Boolean);
+  const numbered = lines.length > 1 && lines.every((line) => /^\d+[.)]\s+/.test(line));
+  const parts = numbered
+    ? lines.map((line) => line.replace(/^\d+[.)]\s+/, ''))
+    : answer.trim().replace(/\s+/g, ' ').split(/(?<=[.!?])\s+(?=[A-Z])/);
+  const clean = parts.map((part) => part.trim()).filter(Boolean);
+  return clean.length > 3 ? [...clean.slice(0, 2), clean.slice(2).join(' ')] : clean;
 }
 
 /** Keep the question anchored to the same visible place and air source as Today. */
@@ -56,8 +67,9 @@ export function renderAsk(state: AskState): void {
   card.hidden = false;
 
   const title = document.createElement('h2');
-  const body = document.createElement('p');
   if ('status' in state) {
+    const body = document.createElement('div');
+    body.className = 'answer-status';
     title.textContent = state.status === 'loading' ? 'Finding a useful answer' : state.status === 'empty' ? 'Choose a place first' : 'We could not answer just now';
     body.textContent = state.message ?? (state.status === 'loading' ? 'Checking the selected place and latest available air data…' : 'Please try again.');
     card.append(title, body);
@@ -67,8 +79,14 @@ export function renderAsk(state: AskState): void {
 
   const presentation = answerPresentation(state);
   title.textContent = presentation.title;
-  body.textContent = state.answer;
-  card.append(title, body);
+  const steps = document.createElement('ol');
+  steps.className = 'answer-steps';
+  for (const step of splitAnswerSteps(state.answer)) {
+    const item = document.createElement('li');
+    item.textContent = step;
+    steps.append(item);
+  }
+  card.append(title, steps);
   const meta = document.createElement('div');
   meta.className = 'answer-meta';
   const provenance = document.createElement('strong');
@@ -133,7 +151,7 @@ export async function submitQuestion(question: string, city: City | null, prefer
   const askButton = document.getElementById('ask-button') as HTMLButtonElement;
   const trimmed = question.trim();
   if (!city) {
-    renderAsk({ status: 'empty', message: 'Choose your place to get an answer using local air information. You can still use the general advice on Today.' });
+    renderAsk({ status: 'empty', message: 'Choose your place to get an answer using local air information. Today still has general actions.' });
     return;
   }
   if (!trimmed || trimmed.length > 500) {
@@ -163,7 +181,7 @@ export async function submitQuestion(question: string, city: City | null, prefer
   } catch (error) {
     renderAsk({ status: 'error', message: error instanceof Error && error.message === 'rate-limited'
       ? 'Questions are busy. Wait a moment, then try again.'
-      : 'The answer service is temporarily unavailable. Today and Plan still have useful guidance.' });
+      : 'The answer service is temporarily unavailable. Today still has useful actions.' });
   } finally {
     window.clearTimeout(timeout);
     askButton.disabled = false;

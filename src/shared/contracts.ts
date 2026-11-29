@@ -78,6 +78,18 @@ export interface AskResponse {
   fallback: boolean;
 }
 
+export interface PlanGenerationRequest {
+  city: City;
+  goal: PlanOption['goal'];
+  preferences: Preferences;
+}
+
+export interface PlanGenerationResponse {
+  plan: PlanOption;
+  generatedBy: 'ai' | 'built-in';
+  sourceLabel: string;
+}
+
 export const DEFAULT_PREFERENCES: Preferences = {
   travelMode: null,
   outdoorTime: null,

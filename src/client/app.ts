@@ -1,8 +1,8 @@
-import { DEFAULT_PREFERENCES, type Advice, type AirContext, type City, type ContextPayload, type PlanOption, type Preferences } from '../shared/contracts';
+import { DEFAULT_PREFERENCES, type Advice, type AirContext, type City, type ContextPayload, type PlanGenerationResponse, type PlanOption, type Preferences } from '../shared/contracts';
 import { buildAdvice } from '../shared/advice';
 import { buildPlan } from '../shared/plan';
 import { renderToday, renderProgress } from './today';
-import { copySelectedPlan, renderPlan } from './plan';
+import { copySelectedPlan, generatePlan, renderPlan } from './plan';
 import { renderData } from './data';
 import { renderAskContext, submitQuestion } from './ask';
 import { findCity, chooseCity } from './city';
@@ -19,8 +19,8 @@ let announceTimer = 0;
 let indiaDay = currentIndiaDay();
 let completed = new Set<string>();
 let selectedGoal: PlanOption['goal'] = 'lowerExposure';
-let goalChosen = false;
-let pendingQuestion: string | null = null;
+let generatedPlan: PlanGenerationResponse | null = null;
+let planController: AbortController | null = null;
 let roomTimer = 0;
 let outcomeGeneration = 0;
 
@@ -37,10 +37,9 @@ export function initApp(): void {
   preferences = readPreferences();
   completed = readDailyCompletion(indiaDay);
   const savedGoal = readSelectedGoal(indiaDay);
-  if (savedGoal) { selectedGoal = savedGoal; goalChosen = true; }
+  if (savedGoal) selectedGoal = savedGoal;
   renderDaily(GENERAL_CONTEXT, buildAdvice(GENERAL_CONTEXT, preferences));
   renderPlan(buildPlan(GENERAL_CONTEXT, preferences), GENERAL_CONTEXT, selectedGoal);
-  renderTodayPath();
   renderAskContext(GENERAL_CONTEXT);
   renderData(GENERAL_CONTEXT);
   syncPreferenceControls();
@@ -53,6 +52,7 @@ export function initApp(): void {
   bindTaskChecklist();
   bindActionOutcomes();
   bindPlanSelection();
+  bindPlanGeneration();
   bindAsk();
   bindSharing();
   void loadContext(readSavedCity());
@@ -62,7 +62,7 @@ function bindNavigation(): void {
   document.querySelectorAll<HTMLAnchorElement>('.main-nav [data-view]').forEach((link) => {
     link.addEventListener('click', () => {
       const view = link.dataset.view;
-      if (view !== 'today' && view !== 'plan' && view !== 'ask') return;
+      if (view !== 'today' && view !== 'ask') return;
       setActiveNav(view);
       const heading = document.getElementById(`${view}-heading`) as HTMLElement;
       heading.setAttribute('tabindex', '-1');
@@ -72,12 +72,12 @@ function bindNavigation(): void {
   const observer = new IntersectionObserver((entries) => {
     const visible = entries.filter((entry) => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
     const view = visible?.target.id.replace('view-', '');
-    if (view === 'today' || view === 'plan' || view === 'ask') setActiveNav(view);
+    if (view === 'today' || view === 'ask') setActiveNav(view);
   }, { rootMargin: '-12% 0px -55% 0px', threshold: [0, .25, .5] });
-  for (const view of ['today', 'plan', 'ask']) observer.observe(document.getElementById(`view-${view}`) as HTMLElement);
+  for (const view of ['ask', 'today']) observer.observe(document.getElementById(`view-${view}`) as HTMLElement);
 }
 
-function setActiveNav(view: 'today' | 'plan' | 'ask'): void {
+function setActiveNav(view: 'today' | 'ask'): void {
   document.querySelectorAll<HTMLAnchorElement>('.main-nav [data-view]').forEach((link) => {
     const active = link.dataset.view === view;
     link.classList.toggle('is-active', active);
@@ -100,11 +100,7 @@ function bindCityPicker(): void {
   for (const id of ['city-button', 'choose-city-button', 'ask-choose-city']) {
     (document.getElementById(id) as HTMLButtonElement).addEventListener('click', openCityDialog);
   }
-  (document.getElementById('close-city-dialog') as HTMLButtonElement).addEventListener('click', () => {
-    pendingQuestion = null;
-    dialog.close();
-  });
-  dialog.addEventListener('cancel', () => { pendingQuestion = null; });
+  (document.getElementById('close-city-dialog') as HTMLButtonElement).addEventListener('click', () => dialog.close());
 
   let searchTimer = 0;
   let searchController: AbortController | null = null;
@@ -185,12 +181,6 @@ function renderCityResults(cities: City[], results: HTMLUListElement, dialog: HT
       } else {
         announce(`Local air information for ${activeCity.name} is unavailable. General actions are shown.`);
       }
-      const question = pendingQuestion;
-      pendingQuestion = null;
-      if (question && activeCity?.id === city.id) {
-        (document.getElementById('view-ask') as HTMLElement).scrollIntoView({ block: 'start' });
-        void submitQuestion(question, activeCity, preferences);
-      }
     });
     row.append(button);
     results.append(row);
@@ -254,6 +244,7 @@ function bindPreferences(): void {
     document.getElementById(id)?.addEventListener('change', () => {
       preferences = readPreferenceControls();
       savePreferences(preferences);
+      invalidateGeneratedPlan();
       if (!payload) return;
       const advice = buildAdvice(payload.context, preferences);
       const plan = buildPlan(payload.context, preferences);
@@ -261,7 +252,6 @@ function bindPreferences(): void {
       clearContextOutcomes();
       renderDaily(payload.context, advice);
       renderPlan(plan, payload.context, selectedGoal);
-      renderTodayPath();
       (document.getElementById('answer-card') as HTMLElement).hidden = true;
     });
   }
@@ -397,22 +387,82 @@ function bindPlanSelection(): void {
     const goal = button?.dataset.goal;
     if (goal !== 'lowerExposure' && goal !== 'lowerEmissions' && goal !== 'balanced') return;
     selectedGoal = goal;
-    goalChosen = true;
     saveSelectedGoal(ensureCurrentDay(), goal);
+    invalidateGeneratedPlan();
     const context = payload?.context ?? GENERAL_CONTEXT;
     renderPlan(payload?.plan ?? buildPlan(context, preferences), context, selectedGoal);
-    renderTodayPath();
-    (document.getElementById('selected-plan') as HTMLElement).scrollIntoView({
-      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start',
-    });
   });
   (document.getElementById('selected-plan') as HTMLElement).addEventListener('click', (event) => {
     if (!(event.target as HTMLElement).closest('[data-copy-plan]')) return;
     const context = payload?.context ?? GENERAL_CONTEXT;
     const options = payload?.plan ?? buildPlan(context, preferences);
-    const selected = options.find((option) => option.goal === selectedGoal);
+    const selected = generatedPlan?.plan.goal === selectedGoal
+      ? generatedPlan.plan : options.find((option) => option.goal === selectedGoal);
     if (selected) void copySelectedPlan(selected, context).then(announce);
   });
+}
+
+/** Discard a tailored plan when its place, goal or household choices change. */
+function invalidateGeneratedPlan(): void {
+  planController?.abort();
+  planController = null;
+  generatedPlan = null;
+  const button = document.getElementById('generate-plan-button') as HTMLButtonElement;
+  button.disabled = false;
+  button.textContent = 'Generate with AI';
+  (document.getElementById('plan-generation-status') as HTMLElement).textContent = '';
+  (document.getElementById('selected-plan') as HTMLElement).hidden = true;
+}
+
+/** Ask for a tailored plan only on an explicit button click. */
+function bindPlanGeneration(): void {
+  const button = document.getElementById('generate-plan-button') as HTMLButtonElement;
+  const status = document.getElementById('plan-generation-status') as HTMLElement;
+  button.addEventListener('click', () => { void requestTailoredPlan(button, status); });
+}
+
+async function requestTailoredPlan(button: HTMLButtonElement, status: HTMLElement): Promise<void> {
+  if (!activeCity) {
+    openCityDialog();
+    status.textContent = 'Choose a place, then generate your plan.';
+    return;
+  }
+  planController?.abort();
+  const controller = new AbortController();
+  planController = controller;
+  button.disabled = true;
+  button.textContent = 'Generating…';
+  status.textContent = 'Tailoring your three steps…';
+  const timeout = window.setTimeout(() => controller.abort(), 15_000);
+  try {
+    const result = await generatePlan(activeCity, preferences, selectedGoal, controller.signal);
+    if (!controller.signal.aborted) showTailoredPlan(result, status);
+  } catch (error) {
+    if (planController === controller) status.textContent = planRequestError(error, controller.signal.aborted);
+  } finally {
+    window.clearTimeout(timeout);
+    if (planController === controller) {
+      planController = null;
+      button.disabled = false;
+      button.textContent = 'Generate with AI';
+    }
+  }
+}
+
+function showTailoredPlan(result: PlanGenerationResponse, status: HTMLElement): void {
+  generatedPlan = result;
+  const context = payload?.context ?? GENERAL_CONTEXT;
+  renderPlan(payload?.plan ?? buildPlan(context, preferences), context, selectedGoal, result);
+  status.textContent = result.generatedBy === 'ai' ? 'AI plan ready.' : 'AI is unavailable. Built-in steps are ready.';
+  (document.getElementById('selected-plan') as HTMLElement).scrollIntoView({
+    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start',
+  });
+}
+
+function planRequestError(error: unknown, timedOut: boolean): string {
+  if (timedOut) return 'This is taking too long. Try again.';
+  if (error instanceof Error && error.message === 'rate-limited') return 'Plan requests are busy. Try again in a minute.';
+  return 'Could not generate a new plan. Try again.';
 }
 
 function ensureCurrentDay(): string {
@@ -422,28 +472,13 @@ function ensureCurrentDay(): string {
     completed = readDailyCompletion(current);
     const savedGoal = readSelectedGoal(current);
     selectedGoal = savedGoal ?? 'lowerExposure';
-    goalChosen = savedGoal !== null;
+    invalidateGeneratedPlan();
   }
   return indiaDay;
 }
 
 function renderDaily(context: AirContext, advice: Advice[]): void {
   renderToday(context, advice, preferences, completed, ensureCurrentDay());
-}
-
-function renderTodayPath(): void {
-  const panel = document.getElementById('today-path') as HTMLElement;
-  panel.hidden = !goalChosen;
-  if (!goalChosen) return;
-  const labels: Record<PlanOption['goal'], string> = {
-    lowerExposure: 'Reduce exposure', lowerEmissions: 'Lower emissions', balanced: 'Balance both',
-  };
-  const title = document.createElement('strong');
-  title.textContent = `Today's path: ${labels[selectedGoal]}`;
-  const link = document.createElement('a');
-  link.href = '#view-plan';
-  link.textContent = 'See your three steps';
-  panel.replaceChildren(title, ' · ', link);
 }
 
 function bindAsk(): void {
@@ -456,12 +491,8 @@ function bindAsk(): void {
     button.addEventListener('click', () => {
       const question = document.getElementById('question') as HTMLTextAreaElement;
       question.value = button.textContent?.trim() ?? '';
-      if (activeCity) void submitQuestion(question.value, activeCity, preferences);
-      else {
-        pendingQuestion = question.value;
-        openCityDialog();
-        announce('Choose a place, then your example question will be sent.');
-      }
+      question.focus();
+      announce('Question added. Edit it or get an answer.');
     });
   });
 }
@@ -578,6 +609,7 @@ function contextEndpoint(city: City | null): URL {
 }
 
 function applyContext(context: AirContext, options: { browserModelOnly?: boolean } = {}): void {
+  invalidateGeneratedPlan();
   activeCity = context.city;
   payload = {
     context,
@@ -587,7 +619,6 @@ function applyContext(context: AirContext, options: { browserModelOnly?: boolean
   syncAskCityGate(activeCity);
   renderDaily(context, payload.advice);
   renderPlan(payload.plan, context, selectedGoal);
-  renderTodayPath();
   renderAskContext(context, options.browserModelOnly);
   renderData(context);
   (document.getElementById('header-city') as HTMLElement).textContent = activeCity?.name ?? 'Choose a place';

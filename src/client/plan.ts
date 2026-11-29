@@ -1,4 +1,4 @@
-import type { AirContext, PlanOption } from '../shared/contracts';
+import type { AirContext, City, PlanGenerationResponse, PlanOption, Preferences } from '../shared/contracts';
 
 const GOAL_LABELS: Record<PlanOption['goal'], string> = {
   lowerExposure: 'Reduce exposure',
@@ -7,9 +7,10 @@ const GOAL_LABELS: Record<PlanOption['goal'], string> = {
 };
 
 /** Select a ready path while keeping its source and limits in a disclosure. */
-export function renderPlan(options: PlanOption[], context: AirContext, selectedGoal: PlanOption['goal']): void {
+export function renderPlan(options: PlanOption[], context: AirContext, selectedGoal: PlanOption['goal'], generated: PlanGenerationResponse | null = null): void {
   const status = document.getElementById('plan-status') as HTMLElement;
-  const selected = options.find((option) => option.goal === selectedGoal) ?? options[0];
+  const selected = generated?.plan.goal === selectedGoal
+    ? generated.plan : options.find((option) => option.goal === selectedGoal) ?? options[0];
 
   if (context.reading && context.city) {
     const label = context.reading.kind === 'observed' ? 'a nearby station measurement' : 'a regional model estimate';
@@ -20,20 +21,26 @@ export function renderPlan(options: PlanOption[], context: AirContext, selectedG
   } else {
     status.textContent = 'General paths · Choose a place for local context';
   }
+  status.hidden = generated === null;
 
   document.querySelectorAll<HTMLButtonElement>('#plan-goals [data-goal]').forEach((button) => {
     const active = button.dataset.goal === selected?.goal;
     button.setAttribute('aria-pressed', String(active));
     button.classList.toggle('is-selected', active);
   });
-  if (selected) renderSelectedPlan(selected);
+  if (generated?.plan.goal === selectedGoal) status.textContent = generated.sourceLabel;
+  if (selected) renderSelectedPlan(selected, generated?.plan.goal === selectedGoal ? generated.generatedBy : null);
 }
 
-function renderSelectedPlan(option: PlanOption): void {
+function renderSelectedPlan(option: PlanOption, generatedBy: PlanGenerationResponse['generatedBy'] | null): void {
   const panel = document.getElementById('selected-plan') as HTMLElement;
+  panel.hidden = generatedBy === null;
   panel.classList.add('is-ready');
   const title = document.createElement('h3');
   title.textContent = GOAL_LABELS[option.goal];
+  const provenance = document.createElement('span');
+  provenance.className = 'plan-provenance';
+  provenance.textContent = generatedBy === 'ai' ? 'AI tailored' : 'Built-in steps';
   const steps = document.createElement('ol');
   for (const step of option.steps) {
     const item = document.createElement('li');
@@ -47,7 +54,7 @@ function renderSelectedPlan(option: PlanOption): void {
   tradeoff.className = 'tradeoff';
   tradeoff.textContent = option.tradeoff;
   limits.append(limitsLabel, tradeoff);
-  panel.replaceChildren(title, steps);
+  panel.replaceChildren(title, provenance, steps);
   if (option.evidenceUrl.startsWith('https://')) {
     const source = document.createElement('a');
     source.href = option.evidenceUrl;
@@ -63,6 +70,30 @@ function renderSelectedPlan(option: PlanOption): void {
   copy.dataset.copyPlan = 'true';
   copy.textContent = 'Copy this path';
   panel.append(copy);
+}
+
+/** Request one tailored plan only when the user asks, leaving local steps in place while it loads. */
+export async function generatePlan(city: City, preferences: Preferences, goal: PlanOption['goal'], signal: AbortSignal): Promise<PlanGenerationResponse> {
+  const response = await fetch('/api/plan', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ city, preferences, goal }),
+    signal,
+  });
+  if (response.status === 429) throw new Error('rate-limited');
+  if (!response.ok) throw new Error(`Plan request failed: ${response.status}`);
+  const result = await response.json() as unknown;
+  if (!isValidPlanResponse(result, goal)) throw new Error('Invalid plan response');
+  return result;
+}
+
+function isValidPlanResponse(value: unknown, goal: PlanOption['goal']): value is PlanGenerationResponse {
+  if (typeof value !== 'object' || value === null) return false;
+  const result = value as Partial<PlanGenerationResponse>;
+  if (result.generatedBy !== 'ai' && result.generatedBy !== 'built-in') return false;
+  if (result.plan?.goal !== goal || !Array.isArray(result.plan.steps) || result.plan.steps.length !== 3) return false;
+  return result.plan.steps.every((step) => typeof step === 'string' && step.trim().length > 0)
+    && typeof result.sourceLabel === 'string';
 }
 
 /** Copy only the selected practical steps and their actual source context. */

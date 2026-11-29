@@ -24,9 +24,8 @@ export function renderPage(clientJs: string, css: string): Response {
         <span>saans<span class="brand-accent">saathi</span></span>
       </a>
       <nav class="main-nav" aria-label="Main navigation">
-        <a class="nav-button is-active" data-view="today" href="#view-today" aria-current="location">Today</a>
-        <a class="nav-button" data-view="plan" href="#view-plan">Plan</a>
-        <a class="nav-button" data-view="ask" href="#view-ask">Ask</a>
+        <a class="nav-button is-active" data-view="ask" href="#view-ask" aria-current="location">Ask</a>
+        <a class="nav-button" data-view="today" href="#view-today">Today</a>
       </nav>
       <button type="button" class="city-button btn btn-ghost" id="city-button" aria-haspopup="dialog" aria-controls="city-dialog">
         <span class="city-pin" aria-hidden="true">●</span>
@@ -63,10 +62,43 @@ export function renderPage(clientJs: string, css: string): Response {
       </div>
     </aside>
     <div class="workspace-content">
+    <section class="view ask-view" id="view-ask" aria-labelledby="ask-heading">
+      <div class="workspace-heading">
+        <div>
+          <h1 id="ask-heading">Ask</h1>
+          <p id="ask-context">Choose a place to use local air information in your answer.</p>
+        </div>
+      </div>
+      <div class="ask-layout">
+        <div class="ask-main">
+          <div class="ask-city-gate" id="ask-city-gate">
+            <p>Choose a place for a local answer.</p>
+            <button type="button" class="btn btn-outline" id="ask-choose-city">Choose a place</button>
+          </div>
+          <form class="card bg-base-100 border border-base-300" id="ask-form">
+            <label for="question">Your question</label>
+            <textarea class="textarea textarea-bordered" id="question" name="question" maxlength="500" rows="3" placeholder="Can we adjust our school run today?"></textarea>
+            <div class="ask-form-footer">
+              <span>Keep it practical. Leave out personal medical details.</span>
+              <button type="submit" class="btn btn-primary" id="ask-button" disabled>Get an answer</button>
+            </div>
+            <details class="ask-privacy"><summary>How Ask uses your question</summary><p>For AI answers, your question, selected place and optional choices go to Google Gemini. Avoid personal details.</p></details>
+          </form>
+          <div class="ask-examples">
+            <span>Try a question</span>
+            <button type="button" class="example-question btn btn-outline btn-sm">How can we reduce pollution on a school run?</button>
+            <button type="button" class="example-question btn btn-outline btn-sm">What can I do about indoor air today?</button>
+            <button type="button" class="example-question btn btn-outline btn-sm">Is a shared trip a good option?</button>
+          </div>
+          <div class="answer-card" id="answer-card" aria-live="polite" tabindex="-1" hidden></div>
+        </div>
+      </div>
+    </section>
+
     <section class="view today-view" id="view-today" aria-labelledby="today-heading">
       <div class="workspace-heading">
         <div>
-          <h1 id="today-heading">Today</h1>
+          <h2 class="section-title" id="today-heading">Today</h2>
           <div class="source-summary">
             <p id="source-strip">General guidance · Choose a place for local air information</p>
             <span class="top-metric" id="top-metric" hidden></span>
@@ -78,8 +110,6 @@ export function renderPage(clientJs: string, css: string): Response {
       </div>
       <button type="button" class="demo-place btn btn-primary btn-sm" id="demo-place-button">Try Bellandur</button>
       <p class="location-note" id="location-note">No account needed. If air data is unavailable, Open-Meteo may receive this lookup's coordinates and your IP.</p>
-      <div class="today-path" id="today-path" hidden aria-live="polite"></div>
-
       <div class="daily-layout">
         <div class="task-panel card bg-base-100 border border-base-300">
           <div class="panel-head">
@@ -112,33 +142,16 @@ export function renderPage(clientJs: string, css: string): Response {
         </div>
 
       </div>
-    </section>
-
-    <section class="view plan-view" id="view-plan" aria-labelledby="plan-heading">
-      <div class="workspace-heading">
-        <div>
-          <h2 class="section-title" id="plan-heading">Plan</h2>
-          <p id="plan-status">Start with these general paths. Choose a place for local context.</p>
-        </div>
-      </div>
-      <div class="plan-workspace">
-        <div class="plan-main card bg-base-100 border border-base-300">
-          <h3>What matters most today?</h3>
-          <div class="goal-switch" id="plan-goals" role="group" aria-label="Choose a plan goal">
-            <button type="button" class="btn btn-outline" data-goal="lowerExposure" aria-pressed="false">Reduce exposure</button>
-            <button type="button" class="btn btn-outline" data-goal="lowerEmissions" aria-pressed="false">Lower emissions</button>
-            <button type="button" class="btn btn-outline" data-goal="balanced" aria-pressed="false">Balance both</button>
-          </div>
-          <div class="selected-plan" id="selected-plan" aria-live="polite">
-            <h3>Reduce exposure</h3>
-            <ol><li>Keep optional outdoor activity flexible.</li><li>Choose a route away from heavy traffic when possible.</li><li>Reduce particle sources indoors.</li></ol>
-            <p>Choose a place to see the source behind this path.</p>
-          </div>
-        </div>
+      <div class="plan-section" id="plan-section">
         <details class="preference-panel card bg-base-100 border border-base-300">
-          <summary>Adjust my plan <span>Optional</span></summary>
+          <summary>Adjust my plan with AI <span>Optional</span></summary>
           <div class="preference-fields">
-            <p>Your choices stay in this browser.</p>
+            <h2 id="plan-heading">Make it fit your day</h2>
+            <div class="goal-switch" id="plan-goals" role="group" aria-label="Choose a plan goal">
+              <button type="button" class="btn btn-outline" data-goal="lowerExposure" aria-pressed="false">Reduce exposure</button>
+              <button type="button" class="btn btn-outline" data-goal="lowerEmissions" aria-pressed="false">Lower emissions</button>
+              <button type="button" class="btn btn-outline" data-goal="balanced" aria-pressed="false">Balance both</button>
+            </div>
             <label for="travel-mode">How do you usually travel?</label>
             <select class="select select-bordered" id="travel-mode">
               <option value="">Choose if helpful</option>
@@ -163,41 +176,13 @@ export function renderPage(clientJs: string, css: string): Response {
               <input class="checkbox checkbox-sm" type="checkbox" id="indoor-concern">
               <span>I'm concerned about indoor air</span>
             </label>
+            <button type="button" class="btn btn-primary generate-plan-button" id="generate-plan-button">Generate with AI</button>
+            <details class="plan-privacy"><summary>How this uses your choices</summary><p>Your choices stay in this browser until you generate. Then your selected place and choices go to Google Gemini.</p></details>
+            <span id="plan-generation-status" role="status" aria-live="polite"></span>
+            <p id="plan-status" hidden></p>
+            <div class="selected-plan" id="selected-plan" aria-live="polite" hidden></div>
           </div>
         </details>
-      </div>
-    </section>
-
-    <section class="view ask-view" id="view-ask" aria-labelledby="ask-heading">
-      <div class="workspace-heading">
-        <div>
-          <h2 class="section-title" id="ask-heading">Ask</h2>
-          <p id="ask-context">Choose a place to use local air information in your answer.</p>
-        </div>
-      </div>
-      <div class="ask-layout">
-        <div class="ask-main">
-          <div class="ask-city-gate" id="ask-city-gate">
-            <p>Choose a place first so your answer can use local air information.</p>
-            <button type="button" class="btn btn-outline" id="ask-choose-city">Choose a place</button>
-          </div>
-          <form class="card bg-base-100 border border-base-300" id="ask-form">
-            <label for="question">Your question</label>
-            <textarea class="textarea textarea-bordered" id="question" name="question" maxlength="500" rows="3" placeholder="Can we adjust our school run today?"></textarea>
-            <div class="ask-form-footer">
-              <span>Keep it practical. Leave out personal medical details.</span>
-              <button type="submit" class="btn btn-primary" id="ask-button" disabled>Get an answer</button>
-            </div>
-            <p class="ask-privacy">For AI answers, we send your question, selected location and optional choices to Google Gemini. Avoid personal details.</p>
-          </form>
-          <div class="ask-examples">
-            <span>Try asking</span>
-            <button type="button" class="example-question btn btn-outline btn-sm">How can we reduce pollution on a school run?</button>
-            <button type="button" class="example-question btn btn-outline btn-sm">What can I do about indoor air today?</button>
-            <button type="button" class="example-question btn btn-outline btn-sm">Is a shared trip a good option?</button>
-          </div>
-          <div class="answer-card" id="answer-card" aria-live="polite" tabindex="-1" hidden></div>
-        </div>
       </div>
     </section>
     </div>

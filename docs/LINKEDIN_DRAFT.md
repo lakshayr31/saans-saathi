@@ -4,7 +4,7 @@ The live app and repository links are filled in. Replace the video placeholder a
 
 I built **SaansSaathi** for PromptWars Virtual Challenge 6: a task-first urban air-quality workspace for everyday family decisions during winter smog.
 
-Today opens with three practical checklist actions before sign-up or a questionnaire. The app uses an approximate city when available, or lets the visitor search Indian cities through a live geocoder and optionally share precise browser location. Plan lets them select a path after seeing its tradeoffs. Ask is a compact follow-up panel. Each local air report shows the provider and sample time; generated wording remains guidance, not an independently verified claim.
+Ask is at the top: a sample question fills the input, and the answer appears in short numbered steps. Today then offers three practical checklist actions, with an optional AI-generated three-step plan tailored to a goal and household choices. No sign-up or questionnaire is needed for the first useful action. The app uses an approximate city when available, or lets the visitor search Indian cities through a live geocoder and optionally share precise browser location. Each local air report shows the provider and sample time; generated wording remains guidance, not an independently verified claim.
 
 The Today count means only “tasks checked” in that browser for the current day. It does not measure air quality, health outcomes, or emissions saved.
 

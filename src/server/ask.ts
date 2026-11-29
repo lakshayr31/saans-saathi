@@ -1,7 +1,8 @@
-import type { Advice, AirContext, AskRequest, AskResponse, City, Preferences } from '../shared/contracts';
+import type { Advice, AirContext, AskRequest, AskResponse, City, PlanGenerationRequest, PlanGenerationResponse, PlanOption, Preferences } from '../shared/contracts';
 import { DEFAULT_PREFERENCES } from '../shared/contracts';
 import { isWithinIndiaBounds } from '../shared/geo';
 import { buildAdvice, hasExposureConcern } from '../shared/advice';
+import { buildPlan } from '../shared/plan';
 import { getAirContext, type AirEnvironment } from './air';
 import { isValidChosenCityId } from './location';
 import { createProviderBudget } from './providerBudget';
@@ -75,6 +76,17 @@ export function validateAsk(body: unknown): AskRequest | null {
   const preferences = input.preferences === undefined ? undefined : parsePreferences(input.preferences);
   if (preferences === null) return null;
   return { question, city, preferences };
+}
+
+/** Accept only supported goals, places and household choices for plan generation. */
+export function validatePlanRequest(body: unknown): PlanGenerationRequest | null {
+  if (typeof body !== 'object' || body === null) return null;
+  const input = body as Record<string, unknown>;
+  const city = parseAskCity(input.city);
+  const preferences = parsePreferences(input.preferences);
+  const goal = input.goal;
+  if (!city || !preferences || (goal !== 'lowerExposure' && goal !== 'lowerEmissions' && goal !== 'balanced')) return null;
+  return { city, preferences, goal };
 }
 
 /** Classify common practical questions for a useful answer when model generation is unavailable. */
@@ -222,6 +234,63 @@ async function requestModelAnswer(prompt: { systemInstruction: string; input: st
     console.warn('Gemini request failed before a response');
     return null;
   }
+}
+
+/** A generated plan must contain exactly three short, numbered, usable steps. */
+function parseModelPlan(answer: string | null, context: AirContext, preferences: Preferences): string[] | null {
+  if (!answer) return null;
+  const lines = answer.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (lines.length !== 3) return null;
+  const steps = lines.map((line, index) => {
+    const match = line.match(/^(\d)[.)]\s+(.+)$/);
+    return match?.[2] && Number(match[1]) === index + 1 ? match[2].trim() : null;
+  });
+  const minimumActionLength = 12;
+  const maximumActionLength = 220;
+  if (steps.some((step) => !step || step.length < minimumActionLength || step.length > maximumActionLength)) return null;
+  if (hasExposureConcern(context, preferences)
+    && steps.some((step) => /\b(?:walk(?:ing)?|cycl(?:e|ing)|bike|biking|bicycle|on foot)\b/i.test(step ?? ''))) return null;
+  if (steps.some((step) => /\b(?:at|after|before)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i.test(step ?? ''))) return null;
+  return steps as string[];
+}
+
+function formatPlanSourceLabel(context: AirContext): string {
+  const reading = context.reading;
+  if (!reading) return 'General guidance · no current local reading';
+  const sourceType = reading.kind === 'observed' ? 'Nearby station' : 'Regional model';
+  const sampledAt = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short',
+  }).format(new Date(reading.sampledAt));
+  return `${sourceType} · ${reading.provider} · ${sampledAt} IST`;
+}
+
+function buildPlanPrompt(input: PlanGenerationRequest, context: AirContext, base: PlanOption): { systemInstruction: string; input: string } {
+  const cautious = hasExposureConcern(context, input.preferences);
+  const reading = context.reading;
+  return {
+    systemInstruction: [
+      'You create practical urban air-quality plans for Indian households. Return exactly three numbered lines: 1. ..., 2. ..., 3. ... . Each line is one action someone can take today, under 22 words.',
+      'Use only the supplied reading and safe starting actions. Do not invent a safe hour, route, forecast, indoor measurement, official Indian AQI, or emissions savings. Do not give medical advice.',
+      ...(cautious ? ['This air context calls for exposure caution. Do not suggest walking or cycling; use a shared ride or public transport when practical.'] : []),
+    ].join('\n'),
+    input: [
+      `Goal: ${input.goal}. Place: ${context.city?.name ?? 'India'}.`,
+      `Travel: ${input.preferences.travelMode ?? 'unspecified'}; outdoor time: ${input.preferences.outdoorTime ?? 'unspecified'}; sensitive household: ${input.preferences.sensitiveHousehold}; indoor concern: ${input.preferences.indoorConcern}.`,
+      reading ? `Source: ${reading.provider} (${reading.kind}), sampled ${reading.sampledAt}; PM2.5 ${reading.pm25 ?? 'unavailable'}; PM10 ${reading.pm10 ?? 'unavailable'}.` : 'No current local reading is available.',
+      `Safe starting actions: ${base.steps.join(' ')}`,
+    ].join('\n'),
+  };
+}
+
+/** Generate optional tailored steps; preserve the safe built-in plan when AI cannot help. */
+export async function generatePersonalizedPlan(input: PlanGenerationRequest, env: AskEnvironment): Promise<PlanGenerationResponse> {
+  const context = await getAirContext(input.city, env);
+  const base = buildPlan(context, input.preferences).find((option) => option.goal === input.goal)!;
+  const sourceLabel = formatPlanSourceLabel(context);
+  const fallback: PlanGenerationResponse = { plan: base, generatedBy: 'built-in', sourceLabel };
+  if (!env.GEMINI_API_KEY?.trim()) return fallback;
+  const steps = parseModelPlan(await requestModelAnswer(buildPlanPrompt(input, context, base), env), context, input.preferences);
+  return steps ? { plan: { ...base, steps }, generatedBy: 'ai', sourceLabel } : fallback;
 }
 
 /** Let a model explain a real snapshot; retain a useful, clearly marked fallback. */
