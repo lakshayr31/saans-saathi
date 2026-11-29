@@ -1,22 +1,43 @@
-import type { Advice, AirContext, City } from '../shared/contracts';
+import { DEFAULT_PREFERENCES, type Advice, type AirContext, type AirReading, type City, type Preferences } from '../shared/contracts';
 import { isFresh } from '../shared/airRules';
+import { hasExposureConcern } from '../shared/advice';
 
-/** A note that keeps the action separate from the provenance of any air reading. */
-export function buildOutdoorNote(item: Advice, context: AirContext): string {
-  const action = `${item.title} — ${item.action}`;
-  const reading = context.reading;
-  const fresh = context.status === 'ready'
-    && reading !== null
-    && !reading.stale
-    && isFresh(reading.sampledAt, new Date(), reading.kind === 'observed' ? 6 : 3);
+export interface OutdoorNoteParts {
+  message: string;
+  provenance: string;
+  evidenceUrl: string;
+}
 
-  if (!fresh || !reading) {
-    return `${action}\nThis is general guidance; no current local air reading is verified.\n${item.evidenceUrl}`;
+export function buildOutdoorNoteParts(item: Advice, context: AirContext, preferences: Preferences = DEFAULT_PREFERENCES): OutdoorNoteParts {
+  const place = context.city?.provenance === 'chosen'
+    ? [context.city.name, context.city.region.split(' · ').at(-1)].filter(Boolean).join(', ')
+    : 'your current area';
+  if (!hasCurrentReading(context)) {
+    const suggestion = preferences.sensitiveHousehold
+      ? 'could we keep optional hard outdoor activity indoors when practical?'
+      : 'could we keep longer outdoor time away from busy roads where practical?';
+    return {
+      message: `For our plans in ${place}: ${suggestion}`,
+      provenance: 'This is general guidance; no current local air reading is verified.',
+      evidenceUrl: item.evidenceUrl,
+    };
   }
 
-  const place = context.city?.provenance === 'chosen'
-    ? [context.city.name, context.city.region].filter(Boolean).join(', ')
-    : 'your current area';
+  const reading = context.reading;
+  const extraCare = hasExposureConcern(context, preferences);
+  const message = extraCare
+    ? `For our plans in ${place}: could we move optional hard outdoor activity indoors today? Let's decide together before heading out.`
+    : `For our plans in ${place}: could we choose a route away from busy traffic for longer outdoor time? Let's pick it before we leave.`;
+  return { message, provenance: formatReadingProvenance(reading), evidenceUrl: item.evidenceUrl };
+}
+
+function hasCurrentReading(context: AirContext): context is AirContext & { reading: AirReading } {
+  const reading = context.reading;
+  return context.status === 'ready' && reading !== null && !reading.stale
+    && isFresh(reading.sampledAt, new Date(), reading.kind === 'observed' ? 6 : 3);
+}
+
+function formatReadingProvenance(reading: AirReading): string {
   const source = `${reading.kind === 'observed' ? 'Measured' : 'Modeled'} air data from ${reading.provider}${reading.station ? ` (${reading.station})` : ''}`;
   const time = new Intl.DateTimeFormat('en-IN', {
     timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short',
@@ -25,12 +46,17 @@ export function buildOutdoorNote(item: Advice, context: AirContext): string {
     reading.pm25 === null ? null : `PM2.5 ${reading.pm25.toLocaleString('en-IN', { maximumFractionDigits: 1 })} µg/m³`,
     reading.pm10 === null ? null : `PM10 ${reading.pm10.toLocaleString('en-IN', { maximumFractionDigits: 1 })} µg/m³`,
   ].filter(Boolean).join('; ');
-  return `${action}\nShown area: ${place}. Source: ${source}, ${time} IST.${particles ? ` ${particles}.` : ''} Air can vary nearby.\n${item.evidenceUrl}`;
+  return `Source: ${source}, ${time} IST.${particles ? ` ${particles}.` : ''} Air can vary nearby.`;
+}
+
+export function buildOutdoorNote(item: Advice, context: AirContext, preferences: Preferences = DEFAULT_PREFERENCES): string {
+  const { message, provenance, evidenceUrl } = buildOutdoorNoteParts(item, context, preferences);
+  return [message, provenance, evidenceUrl].join('\n');
 }
 
 /** Let the caller show the note for manual copying when clipboard access is denied. */
-export async function copyOutdoorNote(item: Advice, context: AirContext): Promise<{ ok: boolean; text: string }> {
-  const text = buildOutdoorNote(item, context);
+export async function copyOutdoorNote(item: Advice, context: AirContext, preferences: Preferences = DEFAULT_PREFERENCES): Promise<{ ok: boolean; text: string }> {
+  const text = buildOutdoorNote(item, context, preferences);
   try {
     if (typeof navigator === 'undefined' || !('clipboard' in navigator)) return { ok: false, text };
     await navigator.clipboard.writeText(text);

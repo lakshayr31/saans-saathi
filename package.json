@@ -15,8 +15,11 @@
     "check": "npm run typecheck && npm test && npm run build && node scripts/check-submission.mjs"
   },
   "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
     "@types/node": "^26.6.11",
+    "daisyui": "^5.8.3",
     "esbuild": "^0.28.2",
+    "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }

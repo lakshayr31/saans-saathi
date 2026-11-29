@@ -86,11 +86,12 @@ function parsePhotonPlace(feature: unknown, query: string): City | null {
   if (typeof osmId !== 'number' || !Number.isSafeInteger(osmId) || osmId <= 0
     || (osmType !== 'N' && osmType !== 'W' && osmType !== 'R')) return null;
   const district = typeof properties.district === 'string' ? properties.district.trim().slice(0, 80) : '';
+  const city = typeof properties.city === 'string' ? properties.city.trim().slice(0, 80) : '';
   const state = typeof properties.state === 'string' ? properties.state.trim().slice(0, 80) : '';
   return {
     id: `photon:${osmType}:${osmId}:${encodeURIComponent(query)}`,
     name: name.trim().slice(0, 80),
-    region: [district, state].filter(Boolean).join(' · '),
+    region: [...new Set([city, district, state].filter(Boolean))].join(' · '),
     latitude: coordinates[1], longitude: coordinates[0], provenance: 'chosen',
   };
 }

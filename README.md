@@ -4,23 +4,23 @@
 
 [Live public demo](https://saans-saathi-promptwars-2026.marvelousray1.chatgpt.site) · [Public GitHub repository](https://github.com/lakshayr31/saans-saathi)
 
-SaansSaathi is a one-page daily task workspace for a family making choices on a polluted day. Today opens with useful general actions, then adds a location-matched air report when an approximate city is available or the visitor chooses one. No sign-up or questionnaire is required.
+SaansSaathi is a one-page daily task workspace for a family making choices on a polluted day. It turns a current, source-labelled air snapshot into a plain-language decision and actions someone can use immediately. No sign-up or questionnaire is required.
 
 ## The problem and approach
 
 Air-quality numbers alone do not tell a parent what to do about a commute, an outdoor errand, or an indoor routine. Generic AI text can sound specific while using old or invented data. SaansSaathi combines a provider response, its sample time, and explicit decision rules in three sections on one page:
 
-- **Today:** three verb-first checklist actions beside a source-labelled air card that stays visible while scrolling on desktop. Mobile has a compact sticky air summary; its PM2.5 value appears only when a fresh local value is available and names the station or model source. One-tap task outcomes copy an outdoor note, start a two-minute room reset, or open a public-transport search; a shared-ride invitation is also available. The done count tracks checked tasks in this browser, not cleaner air, lower exposure, or emissions saved.
-- **Plan:** compare lower-exposure, lower-emission, and balanced paths, select one for the current IST day, and use **Copy this path** to take its steps and source context elsewhere.
+- **Today:** a plain-language air decision stays visible in a desktop card or compact mobile strip. The desktop card shows source type and sample time; the mobile strip shows source type, with time, particle values, and limits under **See reading and limits**. Three actions let a visitor prepare a family note, start a two-minute room reset, or open a public-transport search. A shared-ride invitation is also available. The done count tracks checked tasks in this browser, not cleaner air, lower exposure, or emissions saved.
+- **Plan:** a three-step exposure plan is ready without setup. Compare it with lower-emission and balanced paths, choose one for the current IST day, and use **Copy this path** to take its steps and source context elsewhere. Optional preferences are tucked under **Adjust my plan**.
 - **Ask:** a compact follow-up panel with generated guidance using the selected location and source as context. If the model is unavailable, a clearly marked rule-based answer remains usable. Symptom and medication questions receive deterministic safety guidance without an air-data or model call. A data citation identifies the input, not independent verification of generated text.
 
 The task list includes indoor-air and travel choices, and an action can be shared. The transit link opens a Google Maps search, not a promised route. The app does not invent collective participation or numerical emissions savings.
 
 ## First-use workflow
 
-1. Open Today. Three general checklist actions appear immediately while the app checks for an approximate Indian city.
-2. If a city is found, the app loads its air context automatically. Otherwise, choose a city or neighborhood through live India search. Chosen results are resolved again by their provider ID before the lookup, so a browser-supplied name or coordinate cannot silently redefine that place. **Use my location** is optional; the browser may ask permission.
-3. Use a task's immediate action: copy an outdoor note, start the room reset, search nearby public transport, or invite someone to share a ride. Check off a useful task, select and optionally copy a Plan path, or ask a follow-up in Ask. Optional preferences improve the plan after initial value.
+1. Open Today. Three general actions and a ready-made Plan appear while the app checks for an approximate Indian city.
+2. If a city is found, its current context loads automatically. Otherwise, use the one-click **Try Bellandur** live example or search for any Indian city or neighborhood. The example resolves a real geocoder result; no place coordinates or air values are bundled. Chosen results are verified again by provider ID. **Use my location** is optional and may trigger a browser permission prompt.
+3. Read the air decision, then click **Prepare a family note** to reveal a short message addressed to someone else, with the selected place and real source. Copying is a separate choice. The room reset, transport search, shared-ride invite, Plan paths, and Ask are available in the same page.
 
 Approximate geolocation can be wrong, particularly with VPNs. The city name is visible and can always be changed. A local preview has no Cloudflare geolocation metadata, so choose a city there.
 
@@ -59,6 +59,8 @@ npm run check
 ```
 
 `check` runs TypeScript validation, automated tests, the deployable Worker build, and a submission-source size check. `npm run build` writes `dist/server/index.js` and copies the Sites hosting manifest into `dist/.openai/hosting.json`. The `dist` and `node_modules` directories are ignored by Git.
+
+The interface uses [daisyUI](https://daisyui.com/) components on [Tailwind CSS](https://tailwindcss.com/). The build compiles these into the self-contained Worker response, so visitors do not need a third-party CSS request.
 
 ## Configuration and deployment
 

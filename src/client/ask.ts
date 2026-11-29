@@ -32,7 +32,7 @@ function answerPresentation(state: AskResponse): { title: string; provenance: st
 export function renderAskContext(context: AirContext, browserModelOnly = false): void {
   const label = document.getElementById('ask-context') as HTMLElement;
   if (browserModelOnly && context.city) {
-    label.textContent = `${context.city.name} · Today uses a browser-fetched model estimate. Ask checks its own server reading and may use general guidance if that reading is unavailable.`;
+    label.textContent = `${context.city.name} · Regional air model. Answers will show their own source.`;
     return;
   }
   if (context.reading && context.city) {
@@ -41,9 +41,9 @@ export function renderAskContext(context: AirContext, browserModelOnly = false):
     const date = new Date(context.reading.sampledAt);
     const time = Number.isNaN(date.getTime()) ? 'time unavailable'
       : `${new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }).format(date)} IST`;
-    label.textContent = `${place} · ${kind} · ${context.reading.provider} · ${time}. Ask checks its own server reading when sent.`;
+    label.textContent = `${place} · ${kind} · ${time}`;
   } else if (context.city) {
-    label.textContent = `${context.city.name} · No verified local reading. Ask checks its own server reading; general guidance remains available.`;
+    label.textContent = `${context.city.name} · Local reading unavailable. General guidance is still available.`;
   } else {
     label.textContent = 'Choose a place to use local air information in your answer.';
   }
@@ -96,7 +96,7 @@ export function renderAsk(state: AskState): void {
   card.append(meta);
   const copy = document.createElement('button');
   copy.type = 'button';
-  copy.className = 'secondary-button answer-copy';
+  copy.className = 'btn btn-outline btn-sm answer-copy';
   copy.textContent = 'Copy answer';
   const copyStatus = document.createElement('span');
   copyStatus.className = 'copy-status';

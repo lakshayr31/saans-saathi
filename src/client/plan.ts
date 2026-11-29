@@ -6,8 +6,8 @@ const GOAL_LABELS: Record<PlanOption['goal'], string> = {
   balanced: 'Find a workable balance',
 };
 
-/** Select one path and keep its source and tradeoff visible. */
-export function renderPlan(options: PlanOption[], context: AirContext, selectedGoal: PlanOption['goal'], chosen = false): void {
+/** Select a ready path while keeping its source and limits in a disclosure. */
+export function renderPlan(options: PlanOption[], context: AirContext, selectedGoal: PlanOption['goal']): void {
   const status = document.getElementById('plan-status') as HTMLElement;
   const selected = options.find((option) => option.goal === selectedGoal) ?? options[0];
 
@@ -22,41 +22,44 @@ export function renderPlan(options: PlanOption[], context: AirContext, selectedG
   }
 
   document.querySelectorAll<HTMLButtonElement>('#plan-goals [data-goal]').forEach((button) => {
-    const active = chosen && button.dataset.goal === selected?.goal;
+    const active = button.dataset.goal === selected?.goal;
     button.setAttribute('aria-pressed', String(active));
     button.classList.toggle('is-selected', active);
   });
-  if (selected) renderSelectedPlan(selected, chosen);
+  if (selected) renderSelectedPlan(selected);
 }
 
-function renderSelectedPlan(option: PlanOption, chosen: boolean): void {
+function renderSelectedPlan(option: PlanOption): void {
   const panel = document.getElementById('selected-plan') as HTMLElement;
-  panel.classList.toggle('is-ready', chosen);
+  panel.classList.add('is-ready');
   const title = document.createElement('h3');
   title.textContent = GOAL_LABELS[option.goal];
-  const state = document.createElement('p');
-  state.textContent = chosen ? 'Your path is ready for today.' : 'Choose a path above to use it today.';
   const steps = document.createElement('ol');
   for (const step of option.steps) {
     const item = document.createElement('li');
     item.textContent = step;
     steps.append(item);
   }
+  const limits = document.createElement('details');
+  const limitsLabel = document.createElement('summary');
+  limitsLabel.textContent = 'Limits and tradeoff';
   const tradeoff = document.createElement('p');
   tradeoff.className = 'tradeoff';
-  tradeoff.textContent = `Tradeoff: ${option.tradeoff}`;
-  panel.replaceChildren(title, state, steps, tradeoff);
+  tradeoff.textContent = option.tradeoff;
+  limits.append(limitsLabel, tradeoff);
+  panel.replaceChildren(title, steps);
   if (option.evidenceUrl.startsWith('https://')) {
     const source = document.createElement('a');
     source.href = option.evidenceUrl;
     source.target = '_blank';
     source.rel = 'noopener noreferrer';
     source.textContent = 'Guidance source';
-    panel.append(source);
+    limits.append(source);
   }
+  panel.append(limits);
   const copy = document.createElement('button');
   copy.type = 'button';
-  copy.className = 'secondary-button copy-plan-button';
+  copy.className = 'btn btn-outline btn-sm copy-plan-button';
   copy.dataset.copyPlan = 'true';
   copy.textContent = 'Copy this path';
   panel.append(copy);

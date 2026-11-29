@@ -5,8 +5,8 @@ The app is intended to work with a keyboard, screen reader, touch, and a narrow 
 - Semantic headings, landmarks, native form controls, descriptive button text, and visible focus indicators.
 - Status updates and loading/error messages are announced through live regions without moving focus unexpectedly.
 - Air-quality meaning is expressed in text; color is secondary.
-- Data source, observed/modelled distinction, and measurement time remain visible, not hidden in hover text.
-- The mobile PM2.5 chip includes a text source label and appears only for a fresh local PM2.5 value. Color is not its only cue.
+- Data source and observed/modelled distinction appear in the air context. Measurement time is visible on desktop and available through the mobile reading disclosure, never through hover alone.
+- The sticky mobile strip states the action guidance and source type in text. Particle values are available in the nearby reading disclosure, where units and limits are explained. Color is not the only cue.
 - Today tasks use labeled native checkboxes; the done count describes checked tasks, not a health or air-quality result. Plan goal selection is shown with button state, and **Copy this path** gives text feedback.
 - City search and optional precise location have explicit labels and error states.
 - Rate-limit responses give a wait-and-retry message in the relevant city, air, or Ask view. Medical-question safety guidance is labeled separately from AI-generated and rule-based answers.

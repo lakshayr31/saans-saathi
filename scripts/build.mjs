@@ -1,9 +1,12 @@
 import { build } from 'esbuild';
+import { execFile } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { promisify } from 'node:util';
 
 const root = resolve(import.meta.dirname, '..');
 const output = resolve(root, 'dist');
+const runFile = promisify(execFile);
 const client = await build({
   absWorkingDir: root,
   entryPoints: ['src/client/app.ts'],
@@ -18,7 +21,12 @@ const client = await build({
 
 const clientJs = client.outputFiles?.[0]?.text;
 if (!clientJs) throw new Error('Client bundle was empty');
-const clientCss = await readFile(resolve(root, 'src/client/styles.css'), 'utf8');
+await mkdir(output, { recursive: true });
+const builtCssPath = resolve(output, 'client.css');
+await runFile(resolve(root, 'node_modules/.bin/tailwindcss'), [
+  '-i', resolve(root, 'src/client/styles.css'), '-o', builtCssPath, '--minify',
+], { cwd: root });
+const clientCss = await readFile(builtCssPath, 'utf8');
 if (!clientCss.trim()) throw new Error('Client styles were empty');
 
 await mkdir(resolve(output, 'server'), { recursive: true });

@@ -39,7 +39,7 @@ function withNavigator<T>(value: object, run: () => Promise<T>): Promise<T> {
 
 test('outdoor note uses the actual place, source and time only for a fresh reading', () => {
   const note = buildOutdoorNote(item, context());
-  assert.match(note, /Shift optional outdoor time/);
+  assert.match(note, /For our plans in Sadar Bazar, Delhi: could we move optional hard outdoor activity indoors today\?/);
   assert.match(note, /Sadar Bazar, Delhi/);
   assert.match(note, /Measured air data from OpenAQ \(Station A\)/);
   assert.match(note, /PM2\.5 72\.6 µg\/m³/);
@@ -77,6 +77,11 @@ test('outdoor note downgrades old and general contexts without stale source clai
 
   const general: AirContext = { city: null, reading: null, status: 'general', fetchedAt: '', reason: null };
   assert.match(buildOutdoorNote(item, general), /general guidance/i);
+  const sensitive = buildOutdoorNote(item, general, {
+    travelMode: null, outdoorTime: null, sensitiveHousehold: true, indoorConcern: false,
+  });
+  assert.match(sensitive, /keep optional hard outdoor activity indoors/);
+  assert.doesNotMatch(sensitive, /station|model|PM2\.5/i);
 });
 
 test('Maps search uses the chosen place or a generic near-me query, never app coordinates', () => {
@@ -102,7 +107,7 @@ test('outdoor copy reports success or a manual-copy text when clipboard is unava
   await withNavigator({}, async () => {
     const result = await copyOutdoorNote(item, context());
     assert.equal(result.ok, false);
-    assert.match(result.text, /Shift optional outdoor time/);
+    assert.match(result.text, /For our plans in Sadar Bazar, Delhi/);
   });
 });
 

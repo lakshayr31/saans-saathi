@@ -8,7 +8,7 @@ import { renderAskContext, submitQuestion } from './ask';
 import { findCity, chooseCity } from './city';
 import { currentIndiaDay, dailyKey, readDailyCompletion, readPreferences, readSelectedGoal, saveDailyCompletion, savePreferences, saveSelectedGoal } from './storage';
 import { shareAction } from './share';
-import { copyOutdoorNote, shareRideInvite } from './actionOutcomes';
+import { buildOutdoorNoteParts, copyOutdoorNote, shareRideInvite } from './actionOutcomes';
 import { fetchBrowserModel } from './browserModel';
 
 let preferences: Preferences = { ...DEFAULT_PREFERENCES };
@@ -39,13 +39,14 @@ export function initApp(): void {
   const savedGoal = readSelectedGoal(indiaDay);
   if (savedGoal) { selectedGoal = savedGoal; goalChosen = true; }
   renderDaily(GENERAL_CONTEXT, buildAdvice(GENERAL_CONTEXT, preferences));
-  renderPlan(buildPlan(GENERAL_CONTEXT, preferences), GENERAL_CONTEXT, selectedGoal, goalChosen);
+  renderPlan(buildPlan(GENERAL_CONTEXT, preferences), GENERAL_CONTEXT, selectedGoal);
   renderTodayPath();
   renderAskContext(GENERAL_CONTEXT);
   renderData(GENERAL_CONTEXT);
   syncPreferenceControls();
   bindNavigation();
   bindCityPicker();
+  bindDemoPlace();
   bindPreciseLocation();
   bindReadingControls();
   bindPreferences();
@@ -137,6 +138,31 @@ function bindCityPicker(): void {
   });
 }
 
+/** Resolve the example through the live geocoder, never from bundled coordinates. */
+function bindDemoPlace(): void {
+  const button = document.getElementById('demo-place-button') as HTMLButtonElement;
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    button.textContent = 'Finding Bellandur…';
+    try {
+      const cities = await findCity('Bellandur', new AbortController().signal);
+      const bellandur = cities.find((city) => /karnataka/i.test(city.region) && /bellandur/i.test(`${city.name} ${city.region}`));
+      if (!bellandur) throw new Error('Example place unavailable');
+      await chooseCity(bellandur, loadContext);
+      (document.getElementById('view-today') as HTMLElement).scrollIntoView({ block: 'start' });
+    } catch {
+      openCityDialog();
+      const search = document.getElementById('city-search') as HTMLInputElement;
+      search.value = 'Bellandur';
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+      announce('Choose the Bellandur result in Karnataka.');
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Try Bellandur';
+    }
+  });
+}
+
 function renderCityResults(cities: City[], results: HTMLUListElement, dialog: HTMLDialogElement): void {
   for (const city of cities) {
     const row = document.createElement('li');
@@ -185,6 +211,7 @@ function bindPreciseLocation(): void {
           announce('Your location could not be read. Search for a city instead.');
           return;
         }
+        (document.getElementById('city-dialog') as HTMLDialogElement).close();
         void loadContext({ id: 'precise-current-location', name: 'Your location', region: '', latitude, longitude, provenance: 'precise' });
       },
       (error) => {
@@ -198,25 +225,26 @@ function bindPreciseLocation(): void {
 }
 
 function bindReadingControls(): void {
+  (document.getElementById('air-action-button') as HTMLButtonElement).addEventListener('click', () => {
+    if (!activeCity) {
+      (document.getElementById('demo-place-button') as HTMLButtonElement).click();
+      return;
+    }
+    (document.querySelector('[data-outcome="outdoor"]') as HTMLButtonElement)?.click();
+  });
   const mobileToggle = document.getElementById('mobile-air-toggle') as HTMLButtonElement;
   mobileToggle.addEventListener('click', () => {
     const card = document.getElementById('air-card') as HTMLElement;
     const open = !card.classList.contains('is-mobile-open');
     card.classList.toggle('is-mobile-open', open);
     mobileToggle.setAttribute('aria-expanded', String(open));
-    mobileToggle.textContent = open ? 'Hide air details' : 'Air details';
+    mobileToggle.textContent = open ? 'Hide details' : 'Details';
     if (open) {
       card.scrollIntoView({
         behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
         block: 'start',
       });
     }
-  });
-  (document.getElementById('reading-data-button') as HTMLButtonElement).addEventListener('click', () => {
-    const details = document.getElementById('data-details') as HTMLDetailsElement;
-    details.open = true;
-    details.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
-    details.querySelector('summary')?.focus();
   });
   (document.getElementById('retry-button') as HTMLButtonElement).addEventListener('click', () => { void loadContext(activeCity); });
 }
@@ -232,7 +260,7 @@ function bindPreferences(): void {
       payload = { ...payload, advice, plan };
       clearContextOutcomes();
       renderDaily(payload.context, advice);
-      renderPlan(plan, payload.context, selectedGoal, goalChosen);
+      renderPlan(plan, payload.context, selectedGoal);
       renderTodayPath();
       (document.getElementById('answer-card') as HTMLElement).hidden = true;
     });
@@ -269,7 +297,7 @@ function bindActionOutcomes(): void {
     if (outcome === 'outdoor') {
       const advice = payload.advice.find((item) => item.id === 'exposure');
       if (!advice) return;
-      await showOutdoorOutcome(advice, payload.context);
+      showOutdoorOutcome(advice, payload.context);
     } else if (outcome === 'indoor') {
       startRoomReset();
     } else if (outcome === 'transit') {
@@ -289,19 +317,40 @@ function bindActionOutcomes(): void {
   }
 }
 
-async function showOutdoorOutcome(advice: Advice, context: AirContext): Promise<void> {
-  const generation = outcomeGeneration;
-  const result = await copyOutdoorNote(advice, context);
-  if (generation !== outcomeGeneration) return;
+function showOutdoorOutcome(advice: Advice, context: AirContext): void {
   const panel = document.getElementById('outdoor-output') as HTMLElement;
-  const title = document.createElement('strong');
-  title.textContent = result.ok ? 'Outdoor plan copied' : 'Outdoor plan ready to copy';
-  const note = document.createElement('p');
-  note.textContent = result.text;
-  panel.replaceChildren(title, note);
+  const heading = document.createElement('strong');
+  heading.textContent = 'Ready to send';
+  const { message, provenance, evidenceUrl } = buildOutdoorNoteParts(advice, context, preferences);
+  const note = document.createElement('blockquote');
+  note.textContent = message;
+  const source = document.createElement('small');
+  source.textContent = provenance;
+  const guidance = document.createElement('a');
+  guidance.href = evidenceUrl;
+  guidance.target = '_blank';
+  guidance.rel = 'noopener noreferrer';
+  guidance.textContent = 'Guidance source';
+  panel.replaceChildren(heading, note, source, guidance, createOutdoorCopyButton(advice, context));
   panel.hidden = false;
-  panel.scrollIntoView({ block: 'nearest' });
-  announce(result.ok ? 'Outdoor plan copied. You can paste it into a message.' : 'Copy unavailable. Select the plan text to copy it.');
+  panel.scrollIntoView({ block: 'start' });
+  announce('Your family note is ready.');
+}
+
+function createOutdoorCopyButton(advice: Advice, context: AirContext): HTMLButtonElement {
+  const generation = outcomeGeneration;
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'btn btn-outline btn-sm';
+  copy.textContent = 'Copy message';
+  copy.addEventListener('click', () => {
+    void copyOutdoorNote(advice, context, preferences).then((result) => {
+      if (generation !== outcomeGeneration) return;
+      copy.textContent = result.ok ? 'Copied ✓' : 'Copy unavailable';
+      announce(result.ok ? 'Message copied.' : 'Copy unavailable in this browser.');
+    });
+  });
+  return copy;
 }
 
 function updateRoomStepStatus(): void {
@@ -351,7 +400,7 @@ function bindPlanSelection(): void {
     goalChosen = true;
     saveSelectedGoal(ensureCurrentDay(), goal);
     const context = payload?.context ?? GENERAL_CONTEXT;
-    renderPlan(payload?.plan ?? buildPlan(context, preferences), context, selectedGoal, goalChosen);
+    renderPlan(payload?.plan ?? buildPlan(context, preferences), context, selectedGoal);
     renderTodayPath();
     (document.getElementById('selected-plan') as HTMLElement).scrollIntoView({
       behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start',
@@ -379,7 +428,7 @@ function ensureCurrentDay(): string {
 }
 
 function renderDaily(context: AirContext, advice: Advice[]): void {
-  renderToday(context, advice, completed, ensureCurrentDay());
+  renderToday(context, advice, preferences, completed, ensureCurrentDay());
 }
 
 function renderTodayPath(): void {
@@ -537,12 +586,13 @@ function applyContext(context: AirContext, options: { browserModelOnly?: boolean
   };
   syncAskCityGate(activeCity);
   renderDaily(context, payload.advice);
-  renderPlan(payload.plan, context, selectedGoal, goalChosen);
+  renderPlan(payload.plan, context, selectedGoal);
   renderTodayPath();
   renderAskContext(context, options.browserModelOnly);
   renderData(context);
   (document.getElementById('header-city') as HTMLElement).textContent = activeCity?.name ?? 'Choose a place';
   (document.getElementById('choose-city-button') as HTMLButtonElement).textContent = activeCity ? 'Change place' : 'Choose a place';
+  (document.getElementById('demo-place-button') as HTMLButtonElement).hidden = activeCity !== null;
   (document.getElementById('location-note') as HTMLElement).textContent = locationNote(activeCity, Boolean(options.browserModelOnly));
 }
 
