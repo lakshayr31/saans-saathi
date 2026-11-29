@@ -24,7 +24,7 @@ export async function fetchModeled(city: City, now = new Date()): Promise<AirRea
   const response = await fetch(url, { signal: AbortSignal.timeout(6500) });
   if (!response.ok) {
     console.warn('Air model returned HTTP', response.status);
-    throw new Error(`MODEL_HTTP_${response.status}`);
+    return null;
   }
   const payload: unknown = await response.json();
   if (typeof payload !== 'object' || payload === null) {
@@ -34,7 +34,7 @@ export async function fetchModeled(city: City, now = new Date()): Promise<AirRea
   const body = payload as Record<string, unknown>;
   if (typeof body.current !== 'object' || body.current === null) {
     console.warn('Air model response has no current reading');
-    throw new Error('MODEL_NO_CURRENT');
+    return null;
   }
   const current = body.current as Record<string, unknown>;
   const timestamp = current.time;

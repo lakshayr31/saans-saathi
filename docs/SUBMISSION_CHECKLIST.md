@@ -3,12 +3,13 @@
 Use this before spending an attempt in the Hack2skill form. The exact logged-in guide takes precedence if it adds fields or clarifies the event page. The [live demo](https://saans-saathi-promptwars-2026.marvelousray1.chatgpt.site) and [public code](https://github.com/lakshayr31/saans-saathi) are ready; owner-published materials and the form remain separate steps.
 
 - [x] Repository is public and anonymous visitors can read it.
-- [x] Repository has only the `main` branch and is under 10 MB (0.23 MB source at the verified check).
+- [x] Repository has only the `main` branch and is under 10 MB (0.29 MB source at the verified check).
 - [x] README explains the vertical, approach, logic, assumptions, setup, and live URL.
-- [x] `npm run check` passed with 54 tests, and the live app loaded in an anonymous browser.
+- [x] `npm run check` passed with 59 tests, and the live app loaded in an anonymous browser.
 - [x] The live app showed an OpenAQ Delhi station reading and a Gemini-generated answer.
 - [ ] Complete live one-page walkthrough: Today, Plan, and Ask sections; source/time and observed-versus-modeled states; city/neighborhood search; optional precise location; checklist and Ask fallback.
 - [ ] Desktop air card remains visible while scrolling; mobile sticky summary names the station/model source and shows PM2.5 only for a fresh local value. Today task titles start with actions.
+- [ ] When the Worker returns an unavailable context with no reading, Today can show a source/time-labelled direct Open-Meteo model estimate for a selected or allowed place; privacy copy discloses coordinates and browser IP sent to Open-Meteo. An app-route HTTP 429 remains a retry message. Ask remains independently server-grounded.
 - [ ] One-tap actions work live: fresh-source outdoor note or general/stale wording with manual-copy fallback, two-minute room reset without automatic task completion, public-transport search without app coordinates, and neutral shared-ride invite.
 - [ ] Today progress counts checked tasks only, persists for the current IST day in the browser, and is never presented as measured air, health, or emissions impact.
 - [ ] Plan selection lasts only for the current IST day in this browser; **Copy this path** includes steps and source context, not a verified outcome.

@@ -78,7 +78,7 @@ export function renderPage(clientJs: string, css: string): Response {
           <button type="button" class="text-button" id="precise-button">Use my location</button>
         </div>
       </div>
-      <p class="location-note" id="location-note">No account or questionnaire needed.</p>
+      <p class="location-note" id="location-note">No account needed. If air data is unavailable, Open-Meteo may receive this lookup's coordinates and your IP.</p>
       <div class="today-path" id="today-path" hidden aria-live="polite"></div>
 
       <div class="daily-layout">
@@ -224,6 +224,7 @@ export function renderPage(clientJs: string, css: string): Response {
     <input id="city-search" type="search" autocomplete="off" placeholder="Try Bellandur, Bengaluru">
     <p class="dialog-help" id="city-search-status" aria-live="polite">Search across India. Results come from a live geocoding service.</p>
     <p class="dialog-attribution">City and neighborhood search: Open-Meteo and Photon · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></p>
+    <p class="dialog-attribution">If air data is unavailable, Open-Meteo may receive this place's coordinates and your IP.</p>
     <ul id="city-results" class="city-results" aria-label="City results"></ul>
   </dialog>
   <div class="live-status" id="live-status" role="status" aria-live="polite"></div>
@@ -236,7 +237,7 @@ export function renderPage(clientJs: string, css: string): Response {
         'cache-control': 'no-store',
         'x-content-type-options': 'nosniff',
         'referrer-policy': 'strict-origin-when-cross-origin',
-        'content-security-policy': `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+        'content-security-policy': `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; img-src 'self' data:; connect-src 'self' https://air-quality-api.open-meteo.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
       },
     },
   );

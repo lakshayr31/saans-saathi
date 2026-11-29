@@ -82,3 +82,50 @@ test('checks only nearby Indian PM stations and uses the nearest fresh reading',
     globalThis.fetch = previous;
   }
 });
+
+test('finds a fresh measured station beyond closer stale stations in a broad search', async () => {
+  const previous = globalThis.fetch;
+  const latestIds: number[] = [];
+  const stationAt = (id: number, distance: number, updated: string) => ({
+    id, name: `Station ${id}`, distance, country: { code: 'IN' },
+    datetimeLast: { utc: updated },
+    sensors: [{ id: id * 1000 + 1, parameter: { name: 'pm25', units: 'µg/m³' } }],
+  });
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/v3/locations') {
+      assert.equal(url.searchParams.get('radius'), '25000');
+      assert.equal(url.searchParams.get('limit'), '100');
+      return Response.json({ results: [
+        stationAt(101, 1000, '2026-11-29T01:00:00Z'),
+        stationAt(102, 2000, '2026-11-29T01:00:00Z'),
+        stationAt(103, 3000, '2026-11-29T01:00:00Z'),
+        stationAt(104, 4000, '2026-11-29T01:00:00Z'),
+        stationAt(105, 13000, '2026-11-29T10:00:00Z'),
+        stationAt(106, 26000, '2026-11-29T10:00:00Z'),
+      ] });
+    }
+    const id = Number(url.pathname.split('/')[3]);
+    latestIds.push(id);
+    return Response.json({ results: [{
+      sensorsId: id * 1000 + 1, value: 77,
+      datetime: { utc: '2026-11-29T10:00:00Z' },
+      coordinates: { latitude: 12.9756843, longitude: 77.5660749 },
+    }] });
+  }) as typeof fetch;
+  const bellandur: City = {
+    id: 'photon:N:456016705:Bellandur%2C%20Bangalore', name: 'Bellanduru',
+    region: 'Bellandur · Karnataka', latitude: 12.9292114, longitude: 77.6770417,
+    provenance: 'chosen',
+  };
+  try {
+    const reading = await fetchObserved(bellandur, 'test-only-key', now);
+    assert.equal(reading?.kind, 'observed');
+    assert.equal(reading?.station, 'Station 105');
+    assert.equal(reading?.pm25, 77);
+    assert.equal(reading?.usAqi, null);
+    assert.deepEqual(latestIds, [105]);
+  } finally {
+    globalThis.fetch = previous;
+  }
+});

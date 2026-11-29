@@ -9,6 +9,7 @@ import { findCity, chooseCity } from './city';
 import { currentIndiaDay, dailyKey, readDailyCompletion, readPreferences, readSelectedGoal, saveDailyCompletion, savePreferences, saveSelectedGoal } from './storage';
 import { shareAction } from './share';
 import { copyOutdoorNote, shareRideInvite } from './actionOutcomes';
+import { fetchBrowserModel } from './browserModel';
 
 let preferences: Preferences = { ...DEFAULT_PREFERENCES };
 let payload: ContextPayload | null = null;
@@ -459,7 +460,22 @@ export async function loadContext(city: City | null): Promise<void> {
     const next = await response.json() as ContextPayload;
     if (!next.context || !Array.isArray(next.advice) || !Array.isArray(next.plan)) throw new Error('Invalid air response');
     if (controller.signal.aborted) return;
-    applyContext(next.context);
+    const serverContext = next.context;
+    if (serverContext.status === 'unavailable' && !serverContext.reading && serverContext.city) {
+      const reading = await fetchBrowserModel(serverContext.city, controller.signal);
+      if (controller.signal.aborted) return;
+      if (reading) {
+        applyContext({
+          ...serverContext,
+          reading,
+          status: 'ready',
+          fetchedAt: new Date().toISOString(),
+          reason: 'The app data route had no current reading. This browser fetched a CAMS model estimate directly from Open-Meteo.',
+        }, { browserModelOnly: true });
+        return;
+      }
+    }
+    applyContext(serverContext);
   } catch {
     if (controller.signal.aborted) return;
     if (locationRejected && city?.provenance === 'chosen') {
@@ -495,7 +511,7 @@ function contextEndpoint(city: City | null): URL {
   return endpoint;
 }
 
-function applyContext(context: AirContext): void {
+function applyContext(context: AirContext, options: { browserModelOnly?: boolean } = {}): void {
   activeCity = context.city;
   payload = {
     context,
@@ -506,15 +522,19 @@ function applyContext(context: AirContext): void {
   renderDaily(context, payload.advice);
   renderPlan(payload.plan, context, selectedGoal, goalChosen);
   renderTodayPath();
-  renderAskContext(context);
+  renderAskContext(context, options.browserModelOnly);
   renderData(context);
   (document.getElementById('header-city') as HTMLElement).textContent = activeCity?.name ?? 'Choose a place';
   (document.getElementById('choose-city-button') as HTMLButtonElement).textContent = activeCity ? 'Change place' : 'Choose a place';
-  (document.getElementById('location-note') as HTMLElement).textContent = activeCity?.provenance === 'precise'
-    ? 'Using your coordinates for this lookup. They are not stored in this browser.'
-    : activeCity?.provenance === 'inferred'
-      ? 'Approximate location. Change place if this is not right.'
-      : activeCity ? 'Place selected by you. No account needed.' : 'No account or questionnaire needed.';
+  (document.getElementById('location-note') as HTMLElement).textContent = locationNote(activeCity, Boolean(options.browserModelOnly));
+}
+
+function locationNote(city: City | null, browserModelOnly: boolean): string {
+  if (browserModelOnly) return 'Model estimate from Open-Meteo. It received the lookup coordinates and your IP; no location history is kept here.';
+  if (city?.provenance === 'precise') return 'Using your coordinates. If air data is unavailable, Open-Meteo may receive them and your IP.';
+  if (city?.provenance === 'inferred') return 'Approximate location. Change if wrong. If needed, Open-Meteo receives lookup coordinates and your IP.';
+  if (city) return 'Place selected. If needed, Open-Meteo receives lookup coordinates and your IP.';
+  return 'No account or questionnaire needed.';
 }
 
 function syncAskCityGate(city: City | null): void {

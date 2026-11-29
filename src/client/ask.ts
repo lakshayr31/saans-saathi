@@ -29,17 +29,21 @@ function answerPresentation(state: AskResponse): { title: string; provenance: st
 }
 
 /** Keep the question anchored to the same visible place and air source as Today. */
-export function renderAskContext(context: AirContext): void {
+export function renderAskContext(context: AirContext, browserModelOnly = false): void {
   const label = document.getElementById('ask-context') as HTMLElement;
+  if (browserModelOnly && context.city) {
+    label.textContent = `${context.city.name} · Today uses a browser-fetched model estimate. Ask checks its own server reading and may use general guidance if that reading is unavailable.`;
+    return;
+  }
   if (context.reading && context.city) {
     const place = context.city.provenance === 'precise' ? 'Your location' : context.city.name;
     const kind = context.reading.kind === 'observed' ? 'station measurement' : 'model estimate';
     const date = new Date(context.reading.sampledAt);
     const time = Number.isNaN(date.getTime()) ? 'time unavailable'
       : `${new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }).format(date)} IST`;
-    label.textContent = `${place} · ${kind} · ${context.reading.provider} · ${time}`;
+    label.textContent = `${place} · ${kind} · ${context.reading.provider} · ${time}. Ask checks its own server reading when sent.`;
   } else if (context.city) {
-    label.textContent = `${context.city.name} · No verified local reading. General guidance is available.`;
+    label.textContent = `${context.city.name} · No verified local reading. Ask checks its own server reading; general guidance remains available.`;
   } else {
     label.textContent = 'Choose a place to use local air information in your answer.';
   }
