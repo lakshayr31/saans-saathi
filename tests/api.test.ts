@@ -230,7 +230,7 @@ test('Ask returns a grounded model answer without exposing its server key', asyn
       return Response.json({
         status: 'completed',
         steps: [{ type: 'model_output', content: [{
-          type: 'text', text: 'Keep the school pickup practical and avoid optional strenuous outdoor activity.',
+          type: 'text', text: '* **Today:** Keep the school pickup practical and avoid optional strenuous outdoor activity.',
         }] }],
       });
     }
@@ -244,10 +244,12 @@ test('Ask returns a grounded model answer without exposing its server key', asyn
     }), { GEMINI_API_KEY: 'test-only-secret' });
     assert.ok(response);
     assert.equal(response.status, 200);
-    const answer = await response.json() as { fallback: boolean; grounded: boolean; answerType: string; citedSourceUrl: string; sampledAt: string };
+    const answer = await response.json() as { answer: string; fallback: boolean; grounded: boolean; answerType: string; citedSourceUrl: string; sampledAt: string };
     assert.equal(answer.fallback, false);
     assert.equal(answer.answerType, 'ai-generated');
     assert.equal(answer.grounded, true);
+    assert.match(answer.answer, /^Today: Keep the school pickup practical/);
+    assert.doesNotMatch(answer.answer, /\*/);
     assert.match(answer.citedSourceUrl, /open-meteo/);
     assert.ok(answer.sampledAt);
     assert.match(providerBodyJson, /"store":false/);
