@@ -18,6 +18,8 @@ const consumeModelBudget = createProviderBudget([
   { maxCalls: GEMINI_MAX_CALLS_PER_MINUTE, durationMs: 60_000 },
   { maxCalls: GEMINI_MAX_CALLS_PER_DAY, durationMs: 24 * 60 * 60_000 },
 ]);
+// The Interactions API counts reasoning tokens inside this cap; 600 made short plans end as incomplete.
+const MODEL_MAX_OUTPUT_TOKENS = 2048;
 
 /** A chosen place carries only an ID until the server resolves it. */
 function parseChosenCity(raw: Record<string, unknown>): City | null {
@@ -236,7 +238,7 @@ async function requestModelAnswer(prompt: { systemInstruction: string; input: st
         store: false,
         system_instruction: prompt.systemInstruction,
         input: prompt.input,
-        generation_config: { max_output_tokens: 600, thinking_level: 'low' },
+        generation_config: { max_output_tokens: MODEL_MAX_OUTPUT_TOKENS, thinking_level: 'low' },
       }),
       signal: AbortSignal.timeout(8000),
     });
